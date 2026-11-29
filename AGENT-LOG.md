@@ -235,11 +235,28 @@ This file records agent-assisted work and the related user verification for this
 - Agent: GitHub Copilot
 - Work completed: Added a per-order tracking endpoint and lazy-loaded the tracking data when a released order is expanded. Order details now show physical units grouped under their order item, with unit identifiers and each pane's position and identifier. The details remain accessible for cancelled released orders. Tracking is fetched only for the expanded order; scanning, labels, production history, checklists, and readiness remain out of scope.
 - Tests or checks run: API tests (26) passed; API and web builds passed; `git diff --check` passed. A direct local API/database check verified unit/pane identifiers remain available after cancellation, and browser verification confirmed grouped details render for both a cancelled test order and an existing released order. Temporary test records and runner were removed.
-- User verification: Pending.
+- User verification: The user confirmed the tracking appears in the website and merged PR #23, closing issue #20.
 - Follow-up:
-  - The implementation is on `feature/issue-20-view-tracking`; it has not yet been committed or pushed.
-  - After user browser verification and merge, issue #20 can be closed.
+  - PR #23 was merged into `main`; the Physical Tracking milestone is complete.
 - Related Work:
   - Issue: #20 — View physical tracking from order details (Physical Tracking milestone)
+  - Commit or tag: None
+  - Pull request: #23 — View physical tracking from order details (merged)
+
+## Issue #021 — Staff Accounts and Sign-In (GitHub #24)
+
+- Date: 2026-11-29
+- Agent: GitHub Copilot
+- Work completed: Added `Staff` and `StaffSession` persistence and an additive migration, password hashing with scrypt, opaque hashed session tokens, eight-hour HttpOnly/SameSite cookies, login/logout/session APIs, and authentication middleware for all business APIs. Added `npm run staff:create-admin`, which creates the first Administrator only and reads the password twice without echoing it. Added the sign-in screen and staff-management UI for account creation, disabling/reactivation, and password resets; password hashes are never returned or displayed. Added self-service password changes for signed-in staff; the current password is verified, the current session remains active, and other sessions are revoked. The password form is available from the top-right account menu, and new-account creation is an optional action in the Staff directory.
+- Role decisions confirmed by the user: Administrators can manage orders, customers, and catalogs. Administrators and Supervisors can manage non-Administrator accounts; only Administrators can create or manage Administrator accounts. Supervisors and Production Staff cannot write to orders, customers, catalogs, or specifications. Production Staff can sign in and view records. Production Workflow editing and scanning will arrive in later issues.
+- Tests or checks run: Staff password/role/validation unit tests and the full API suite (33 tests) passed; API and web builds passed; migration `20261129063110_staff_accounts` was applied locally. Live API checks covered login, cookie flags, authentication, role denials, account creation, reset/session revocation, and disabled-account rejection. Browser checks covered Administrator, Supervisor, and Production Staff navigation and account management. The bootstrap CLI was exercised in a pseudo-terminal; completion output appeared and the password was not echoed. Self-service password change was integration-tested: incorrect current passwords were rejected, the current session remained active, other sessions were revoked, and the new password was accepted. All temporary staff accounts were removed. After the user asked to remove password length requirements, updated account creation, password reset, and bootstrap to accept any non-empty password up to 128 characters and added boundary validation tests; the updated API suite, API/web builds, and whitespace checks passed. The user chose not to add a separate online-presence tracker to the staff directory.
+- User verification: The user confirmed the permission defaults before implementation. Hands-on verification with the user's own Administrator account is pending; no permanent account was created during tests.
+- Follow-up:
+  - The local database needs its initial Administrator created with `npm run staff:create-admin` before the website can be used after this migration.
+  - Commit, push, PR, and merge are pending.
+- Related Work:
+  - Issue: #24 — Staff accounts and sign-in (Production Workflow milestone)
+  - Branch: `feature/issue-24-staff-accounts`
+  - Migration: `20261129063110_staff_accounts`
   - Commit or tag: None
   - Pull request: None

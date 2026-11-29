@@ -39,6 +39,12 @@ enum SurfaceSide {
   B
 }
 
+enum StaffRole {
+  ADMINISTRATOR
+  SUPERVISOR
+  PRODUCTION_STAFF
+}
+
 model Customer {
   id                   String           @id @default(cuid())
   legalName            String
@@ -278,4 +284,28 @@ model InsulatingCavity {
 
   @@unique([glassUnitId, gapNumber])
   @@index([leftPaneId, rightPaneId])
+}
+
+model Staff {
+  id           String        @id @default(cuid())
+  username     String        @unique
+  displayName  String
+  passwordHash String
+  role         StaffRole     @default(PRODUCTION_STAFF)
+  active       Boolean       @default(true)
+  sessions     StaffSession[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model StaffSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  staffId   String
+  expiresAt DateTime
+  staff     Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([staffId, expiresAt])
+  @@index([expiresAt])
 }

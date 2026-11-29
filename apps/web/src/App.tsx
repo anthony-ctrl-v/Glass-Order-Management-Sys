@@ -1,7 +1,9 @@
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { GlassCatalogManager } from "./GlassCatalogManager";
 import { GlassUnitEditor } from "./GlassUnitEditor";
+import { StaffLogin } from "./StaffLogin";
+import { StaffManager } from "./StaffManager";
 import { formatInches } from "./format-inches";
 import type {
   Customer,
@@ -11,6 +13,8 @@ import type {
   Order,
   OrderItem,
   OrderItemPhysicalTracking,
+  StaffRole,
+  StaffUser,
 } from "./types";
 
 type CustomerForm = {
@@ -74,6 +78,11 @@ const emptyCustomer: CustomerForm = {
 };
 
 const emptyItem: ItemDraft = { description: "", quantity: 1, unitPrice: "", glassUnit: null };
+const staffRoleLabels: Record<StaffRole, string> = {
+  ADMINISTRATOR: "Administrator",
+  SUPERVISOR: "Supervisor",
+  PRODUCTION_STAFF: "Production Staff",
+};
 
 function addressFields(line1: string, line2: string, city: string, region: string, postalCode: string, country: string) {
   return { line1, line2, city, region, postalCode, country };
@@ -140,12 +149,134 @@ function PhysicalTrackingDisplay({
   );
 }
 
+type StaffAccountMenuProps = {
+  currentUser: StaffUser;
+  onSignOut: () => void;
+  onPasswordChanged: () => void;
+};
+
+function StaffAccountMenu({ currentUser, onSignOut, onPasswordChanged }: StaffAccountMenuProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen]);
+
+  function closePasswordDialog() {
+    setPasswordDialogOpen(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setError("");
+  }
+
+  async function submitPasswordChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    if (newPassword !== confirmPassword) {
+      setError("The new passwords do not match.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await api.changeOwnPassword({ currentPassword, newPassword });
+      closePasswordDialog();
+      onPasswordChanged();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not change your password.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function openPasswordDialog() {
+    setMenuOpen(false);
+    setError("");
+    setPasswordDialogOpen(true);
+  }
+
+  return (
+    <div className="topbar-account-menu" ref={menuRef}>
+      <button
+        className="topbar-account-button"
+        type="button"
+        aria-label={`Account menu for ${currentUser.displayName}`}
+        aria-expanded={menuOpen}
+        aria-controls="staff-account-menu"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        <span className="topbar-account-label">{currentUser.displayName} · {staffRoleLabels[currentUser.role]}</span>
+        <span className="topbar-account-short">{currentUser.displayName.slice(0, 1).toUpperCase()}</span>
+        <span className="topbar-account-chevron" aria-hidden="true">⌄</span>
+      </button>
+      {menuOpen && <div className="account-dropdown" id="staff-account-menu">
+        <div className="account-dropdown-identity">
+          <strong>{currentUser.displayName}</strong>
+          <span>{currentUser.username} · {staffRoleLabels[currentUser.role]}</span>
+        </div>
+        <button type="button" onClick={openPasswordDialog}>Change password</button>
+        <button type="button" onClick={onSignOut}>Sign out</button>
+      </div>}
+      {passwordDialogOpen && <div
+        className="account-dialog-backdrop"
+        role="presentation"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) closePasswordDialog();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") closePasswordDialog();
+        }}
+      >
+        <section className="panel account-dialog" role="dialog" aria-modal="true" aria-labelledby="account-password-title">
+          <div className="panel-heading">
+            <div><p className="eyebrow">ACCOUNT SECURITY</p><h2 id="account-password-title">Change your password</h2></div>
+            <button className="edit-button" type="button" aria-label="Close password dialog" onClick={closePasswordDialog}>×</button>
+          </div>
+          {error && <div className="alert error" role="alert">{error}</div>}
+          <form className="form-stack" onSubmit={(event) => void submitPasswordChange(event)}>
+            <label>Current password<input autoFocus required maxLength={128} type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
+            <label>New password<input required maxLength={128} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><span className="form-hint">Any non-empty password up to 128 characters.</span></label>
+            <label>Confirm new password<input required maxLength={128} type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
+            <div className="account-dialog-actions">
+              <button className="edit-button" type="button" onClick={closePasswordDialog}>Cancel</button>
+              <button className="primary-button" type="submit" disabled={saving}>{saving ? "Changing…" : "Change password"}</button>
+            </div>
+          </form>
+        </section>
+      </div>}
+    </div>
+  );
+}
+
 export default function App() {
+  const [currentStaff, setCurrentStaff] = useState<StaffUser | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [physicalTrackingByOrder, setPhysicalTrackingByOrder] = useState<Record<string, OrderItemPhysicalTracking[]>>({});
   const [glassCatalogs, setGlassCatalogs] = useState<GlassCatalogEntry[]>([]);
-  const [activeView, setActiveView] = useState<"orders" | "catalogs">("orders");
+  const [activeView, setActiveView] = useState<"orders" | "catalogs" | "staff">("orders");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [editingSpecItemId, setEditingSpecItemId] = useState<string | null>(null);
   const [editingOrderItem, setEditingOrderItem] = useState<OrderItemEditDraft | null>(null);
@@ -159,6 +290,8 @@ export default function App() {
   const [dueDate, setDueDate] = useState("");
   const [items, setItems] = useState<ItemDraft[]>([{ ...emptyItem }]);
   const [loading, setLoading] = useState(true);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionMessage, setSessionMessage] = useState("");
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
   const [savingOrderItem, setSavingOrderItem] = useState(false);
@@ -180,6 +313,21 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function signOut() {
+    try {
+      await api.logout();
+    } catch (caught) {
+      setSessionMessage(caught instanceof Error ? caught.message : "Could not end the session.");
+    }
+    setCurrentStaff(null);
+    setCustomers([]);
+    setOrders([]);
+    setGlassCatalogs([]);
+    setPhysicalTrackingByOrder({});
+    setActiveView("orders");
+    setLoading(false);
   }
 
   async function loadPhysicalTracking(orderId: string) {
@@ -209,7 +357,46 @@ export default function App() {
   }
 
   useEffect(() => {
-    void refresh();
+    let active = true;
+    void api.currentSession()
+      .then(({ user }) => {
+        if (!active) return;
+        setCurrentStaff(user);
+        if (!user) setLoading(false);
+      })
+      .catch((caught: unknown) => {
+        if (!active) return;
+        setSessionMessage(caught instanceof Error ? caught.message : "Could not check the staff session.");
+        setLoading(false);
+      })
+      .finally(() => {
+        if (active) setSessionLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (currentStaff) {
+      setLoading(true);
+      void refresh();
+    }
+  }, [currentStaff?.id]);
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setCurrentStaff(null);
+      setCustomers([]);
+      setOrders([]);
+      setGlassCatalogs([]);
+      setPhysicalTrackingByOrder({});
+      setActiveView("orders");
+      setLoading(false);
+      setSessionMessage("Your session expired or your account was disabled. Please sign in again.");
+    };
+    window.addEventListener("goms:session-expired", handleSessionExpired);
+    return () => window.removeEventListener("goms:session-expired", handleSessionExpired);
   }, []);
 
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId);
@@ -401,6 +588,17 @@ export default function App() {
   const specificationsComplete = items.every((item) => item.glassUnit !== null)
     && editingSpecDraftIndex === null;
 
+  if (sessionLoading) return <div className="loading">Checking staff session…</div>;
+  if (!currentStaff) return <StaffLogin message={sessionMessage} onSignedIn={(user) => {
+    setSessionMessage("");
+    setLoading(true);
+    setActiveView("orders");
+    setCurrentStaff(user);
+  }} />;
+
+  const isAdministrator = currentStaff.role === "ADMINISTRATOR";
+  const canManageStaff = isAdministrator || currentStaff.role === "SUPERVISOR";
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -410,25 +608,37 @@ export default function App() {
         </a>
         <nav className="topbar-nav" aria-label="Main navigation">
           <button type="button" className={activeView === "orders" ? "active" : ""} onClick={() => setActiveView("orders")}>Orders</button>
-          <button type="button" className={activeView === "catalogs" ? "active" : ""} onClick={() => setActiveView("catalogs")}>Glass catalogs</button>
+          {isAdministrator && <button type="button" className={activeView === "catalogs" ? "active" : ""} onClick={() => setActiveView("catalogs")}>Glass catalogs</button>}
+          {canManageStaff && <button type="button" className={activeView === "staff" ? "active" : ""} onClick={() => setActiveView("staff")}>Staff</button>}
         </nav>
-        <span className="topbar-label">Milestone 2 · Glass specifications</span>
+        <StaffAccountMenu
+          currentUser={currentStaff}
+          onSignOut={() => void signOut()}
+          onPasswordChanged={() => {
+            setError("");
+            setNotice("Your password was changed. Other active sessions were signed out.");
+          }}
+        />
       </header>
 
       <main className="page">
         <section className="intro">
           <div>
-            <p className="eyebrow">WORKSPACE / {activeView === "orders" ? "ORDERS" : "GLASS CATALOGS"}</p>
-            <h1>{activeView === "orders" ? "Orders, with the glass details." : "Manage glass reference data."}</h1>
-            <p className="intro-copy">{activeView === "orders" ? "Review order items and add their structured glass-unit specifications." : "Maintain the product and process catalogs used by glass-unit specifications."}</p>
+            <p className="eyebrow">WORKSPACE / {activeView === "orders" ? "ORDERS" : activeView === "catalogs" ? "GLASS CATALOGS" : "STAFF ACCOUNTS"}</p>
+            <h1>{activeView === "orders" ? "Orders, with the glass details." : activeView === "catalogs" ? "Manage glass reference data." : "Manage staff access."}</h1>
+            <p className="intro-copy">{activeView === "orders"
+              ? isAdministrator ? "Review orders and manage customer, pricing, and glass-specification details." : "Review orders and their physical tracking details. Order changes are restricted to Administrators."
+              : activeView === "catalogs" ? "Maintain the product and process catalogs used by glass-unit specifications." : "Create staff logins, disable accounts, and reset passwords. Existing passwords are never displayed."}</p>
           </div>
-          <div className="intro-stat"><strong>{activeView === "orders" ? orders.length : glassCatalogs.length}</strong><span>{activeView === "orders" ? "orders on file" : "catalog entries"}</span></div>
+          {activeView !== "staff" && <div className="intro-stat"><strong>{activeView === "orders" ? orders.length : glassCatalogs.length}</strong><span>{activeView === "orders" ? "orders on file" : "catalog entries"}</span></div>}
         </section>
 
         {error && <div className="alert error" role="alert">{error}</div>}
         {notice && <div className="alert success" role="status">{notice}</div>}
         {loading ? <div className="loading">Loading customer and order records…</div> : (
-          activeView === "catalogs" ? (
+          activeView === "staff" ? (
+            <StaffManager currentUser={currentStaff} />
+          ) : activeView === "catalogs" ? (
             <GlassCatalogManager entries={glassCatalogs} onChanged={() => void refresh()} />
           ) : <div className="workspace-grid">
             <section className="panel orders-panel">
@@ -449,17 +659,23 @@ export default function App() {
                           <td>{order.customer.legalName}</td>
                           <td>{new Date(order.createdAt).toLocaleDateString()}</td>
                           <td>{order.dueDate ? new Date(`${order.dueDate}T00:00:00`).toLocaleDateString() : <span className="muted">—</span>}</td>
-                          <td><select className={`status-select ${order.status.toLowerCase()}`} aria-label={`Order ${order.orderNumber} status`} value={order.status} disabled={Boolean(order.releasedAt && order.status === "CANCELLED")} onChange={(event) => void changeOrderStatus(order, event.target.value as Order["status"])}>
+                          <td>{isAdministrator ? <select className={`status-select ${order.status.toLowerCase()}`} aria-label={`Order ${order.orderNumber} status`} value={order.status} disabled={Boolean(order.releasedAt && order.status === "CANCELLED")} onChange={(event) => void changeOrderStatus(order, event.target.value as Order["status"])}>
                             {order.releasedAt
                               ? <><option value="OPEN">Open</option><option value="CANCELLED">Cancelled</option></>
                               : <><option value="DRAFT">Draft</option><option value="OPEN">Open</option><option value="CANCELLED">Cancelled</option></>}
-                          </select></td>
+                          </select> : <span className={`status-select readonly ${order.status.toLowerCase()}`}>{order.status === "DRAFT" ? "Draft" : order.status === "OPEN" ? "Open" : "Cancelled"}</span>}</td>
                           <td className="align-right">{formatCurrency(order.totalPrice)}</td>
                           <td><button className="edit-button" type="button" aria-expanded={expandedOrderId === order.id} onClick={() => toggleOrderDetails(order)}>{expandedOrderId === order.id ? "Hide" : "Items"}</button></td>
                         </tr>
                         {expandedOrderId === order.id && <tr key={`${order.id}-details`} className="order-detail-row"><td colSpan={7}>
                           <div className="order-items-detail">
-                            {order.releasedAt ? (
+                            {!isAdministrator ? (
+                              order.releasedAt ? <div className="release-info" role="status">
+                                <strong>Released</strong>
+                                <span>{new Date(order.releasedAt).toLocaleString()}</span>
+                                <span>Order details are locked.</span>
+                              </div> : <p className="form-hint">This order has not been released.</p>
+                            ) : order.releasedAt ? (
                               <div className="release-info" role="status">
                                 <strong>Released</strong>
                                 <span>{new Date(order.releasedAt).toLocaleString()}</span>
@@ -482,6 +698,8 @@ export default function App() {
                                 <span>{item.quantity} unit{item.quantity === 1 ? "" : "s"} × {formatCurrency(item.unitPrice)} = {formatCurrency(item.lineTotal)}</span>
                               </div>
                               <div className="item-detail-actions">
+                                {!isAdministrator && <span className="muted">Read-only access</span>}
+                                {isAdministrator && <>
                                 {order.releasedAt
                                   ? <span className="muted">Editing locked after release</span>
                                   : order.status === "CANCELLED"
@@ -490,9 +708,10 @@ export default function App() {
                                 {order.releasedAt
                                   ? <span className="muted">Specification locked after release</span>
                                   : <button className="edit-button" type="button" aria-expanded={editingSpecItemId === item.id} onClick={() => { setEditingOrderItem(null); setEditingSpecItemId(editingSpecItemId === item.id ? null : item.id); }}>{editingSpecItemId === item.id ? "Close specification" : item.glassUnit ? "Edit specification" : "Add specification"}</button>}
+                                </>}
                               </div>
                             </div>
-                            {editingOrderItem?.itemId === item.id && <form className="item-edit-form form-stack" onSubmit={(event) => void saveOrderItem(event)}>
+                            {isAdministrator && editingOrderItem?.itemId === item.id && <form className="item-edit-form form-stack" onSubmit={(event) => void saveOrderItem(event)}>
                               <div className="line-fields">
                                 <label>Quantity<input required type="number" min="1" max="100000" step="1" value={editingOrderItem.quantity} onChange={(event) => setEditingOrderItem({ ...editingOrderItem, quantity: event.target.value })} /></label>
                                 <label>Unit price<input required type="number" min="0" max="9999999999.99" step="0.01" value={editingOrderItem.unitPrice} onChange={(event) => setEditingOrderItem({ ...editingOrderItem, unitPrice: event.target.value })} /></label>
@@ -511,7 +730,7 @@ export default function App() {
                               tracking={physicalTrackingByOrder[order.id]?.find((entry) => entry.id === item.id)}
                               onRetry={() => void loadPhysicalTracking(order.id)}
                             />}
-                            {editingSpecItemId === item.id && <GlassUnitEditor orderItemId={item.id} unit={item.glassUnit} catalogs={glassCatalogs} onSaved={() => void refresh()} />}
+                            {isAdministrator && editingSpecItemId === item.id && <GlassUnitEditor orderItemId={item.id} unit={item.glassUnit} catalogs={glassCatalogs} onSaved={() => void refresh()} />}
                           </section>)}
                           </div>
                         </td></tr>}
@@ -522,7 +741,7 @@ export default function App() {
               )}
             </section>
 
-            <section className="panel create-order-panel">
+            {isAdministrator && <section className="panel create-order-panel">
               <div className="panel-heading"><div><p className="eyebrow">NEW RECORD</p><h2>Create an order</h2></div><span className="panel-step">01</span></div>
               {customers.length === 0 ? (
                 <div className="empty-inline">Add a customer first to create an order.</div>
@@ -583,9 +802,9 @@ export default function App() {
                   <button className="primary-button" disabled={savingOrder || !selectedCustomerId || !specificationsComplete}>{savingOrder ? "Creating order…" : "Create order"}<span>→</span></button>
                 </form>
               )}
-            </section>
+            </section>}
 
-            <section className="panel customer-panel">
+            {isAdministrator && <section className="panel customer-panel">
               <div className="panel-heading"><div><p className="eyebrow">CUSTOMER DIRECTORY</p><h2>Add a customer</h2></div><span className="panel-step">02</span></div>
               <form onSubmit={submitCustomer} className="form-stack">
                 <label>Company legal name<input required maxLength={200} value={customerForm.legalName} onChange={(event) => setCustomerForm({ ...customerForm, legalName: event.target.value })} placeholder="Company, Inc." /></label>
@@ -611,17 +830,17 @@ export default function App() {
                   {editingCustomerId && <button type="button" className="secondary-button" onClick={() => { setEditingCustomerId(null); setCustomerForm(emptyCustomer); }}>Cancel edit</button>}
                 </div>
               </form>
-            </section>
+            </section>}
 
             <section className="panel directory-panel">
               <div className="panel-heading"><div><p className="eyebrow">SAVED ACCOUNTS</p><h2>Customers</h2></div><span className="count-pill">{customers.length}</span></div>
               {customers.length === 0 ? <p className="muted">Customer accounts will appear here.</p> : (
-                <ul className="customer-list">{customers.map((customer) => <li key={customer.id}><span className="customer-avatar">{customer.legalName.slice(0, 1).toUpperCase()}</span><span className="customer-info"><strong>{customer.legalName}</strong><small>{customer.contact?.name ?? "No default contact"}{customer.email ? ` · ${customer.email}` : ""}</small></span><button type="button" className="edit-button" onClick={() => editCustomer(customer)}>Edit</button></li>)}</ul>
+                <ul className="customer-list">{customers.map((customer) => <li key={customer.id}><span className="customer-avatar">{customer.legalName.slice(0, 1).toUpperCase()}</span><span className="customer-info"><strong>{customer.legalName}</strong><small>{customer.contact?.name ?? "No default contact"}{customer.email ? ` · ${customer.email}` : ""}</small></span>{isAdministrator && <button type="button" className="edit-button" onClick={() => editCustomer(customer)}>Edit</button>}</li>)}</ul>
               )}
             </section>
           </div>
         )}
-        <footer>Glassworks Order Management <span>·</span> Milestone 2 of 4</footer>
+        <footer>Glassworks Order Management <span>·</span> Staff access enabled</footer>
       </main>
     </div>
   );

@@ -1,10 +1,19 @@
 import { Router } from "express";
+import { requireRoles } from "./auth.js";
 import { prisma } from "./db.js";
 import { customerSchema } from "./validation.js";
 
 export const customersRouter = Router();
 
 const customerInclude = { contact: true } as const;
+
+customersRouter.use((request, response, next) => {
+  if (request.method === "GET") {
+    next();
+    return;
+  }
+  requireRoles("ADMINISTRATOR")(request, response, next);
+});
 
 customersRouter.get("/", async (_request, response, next) => {
   try {

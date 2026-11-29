@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { Router } from "express";
+import { requireRoles } from "./auth.js";
 import { prisma } from "./db.js";
 import { ConflictError, NotFoundError } from "./errors.js";
 import { glassUnitInclude, saveGlassUnitForOrderItem } from "./glass-specifications.js";
@@ -14,6 +15,14 @@ import { serializeOrder } from "./serializers.js";
 import { createOrderSchema, updateOrderItemSchema, updateOrderSchema } from "./validation.js";
 
 export const ordersRouter = Router();
+
+ordersRouter.use((request, response, next) => {
+  if (request.method === "GET") {
+    next();
+    return;
+  }
+  requireRoles("ADMINISTRATOR")(request, response, next);
+});
 
 const orderInclude = {
   items: { orderBy: { lineNumber: "asc" as const }, include: { glassUnit: { include: glassUnitInclude } } },
