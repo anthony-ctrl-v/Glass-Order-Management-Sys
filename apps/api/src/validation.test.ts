@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOrderSchema, updateOrderItemSchema } from "./validation.js";
+import {
+  createOrderSchema,
+  createStaffSchema,
+  changePasswordSchema,
+  resetStaffPasswordSchema,
+  staffLoginSchema,
+  updateOrderItemSchema,
+} from "./validation.js";
 
 const validOrder = {
   customerId: "customer-1",
@@ -78,4 +85,62 @@ test("rejects invalid quantities and prices for order-item updates", () => {
   ]) {
     assert.equal(updateOrderItemSchema.safeParse(input).success, false);
   }
+});
+
+test("normalizes usernames and applies the default Production Staff role", () => {
+  const parsed = createStaffSchema.parse({
+    username: " Line.Worker ",
+    displayName: "Line Worker",
+    password: "a secure sample password",
+  });
+
+  assert.equal(parsed.username, "line.worker");
+  assert.equal(parsed.role, "PRODUCTION_STAFF");
+});
+
+test("accepts any non-empty password up to 128 characters for staff accounts", () => {
+  for (const password of ["x", "a".repeat(128)]) {
+    assert.equal(createStaffSchema.safeParse({
+      username: "worker",
+      displayName: "Worker",
+      password,
+    }).success, true);
+    assert.equal(resetStaffPasswordSchema.safeParse({ password }).success, true);
+  }
+
+  for (const password of ["", "a".repeat(129)]) {
+    assert.equal(createStaffSchema.safeParse({
+      username: "worker",
+      displayName: "Worker",
+      password,
+    }).success, false);
+    assert.equal(resetStaffPasswordSchema.safeParse({ password }).success, false);
+  }
+
+  assert.equal(createStaffSchema.safeParse({
+    username: "bad name",
+    displayName: "Worker",
+    password: "x",
+  }).success, false);
+});
+
+test("validates the current and new passwords for self-service changes", () => {
+  assert.equal(changePasswordSchema.safeParse({
+    currentPassword: "old",
+    newPassword: "x",
+  }).success, true);
+  for (const input of [
+    { currentPassword: "", newPassword: "x" },
+    { currentPassword: "old", newPassword: "" },
+    { currentPassword: "old", newPassword: "x".repeat(129) },
+  ]) {
+    assert.equal(changePasswordSchema.safeParse(input).success, false);
+  }
+});
+
+test("normalizes usernames at login without trimming or changing the password", () => {
+  const parsed = staffLoginSchema.parse({ username: " Line.Worker ", password: " sample password " });
+
+  assert.equal(parsed.username, "line.worker");
+  assert.equal(parsed.password, " sample password ");
 });

@@ -6,11 +6,15 @@ import type {
   Order,
   OrderItem,
   OrderItemPhysicalTracking,
+  StaffAccount,
+  StaffRole,
+  StaffUser,
 } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...init?.headers,
@@ -25,6 +29,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/")) {
+      window.dispatchEvent(new Event("goms:session-expired"));
+    }
     const message = typeof result === "object" && result !== null && "error" in result
       ? String(result.error)
       : typeof result === "string" && result
@@ -37,6 +44,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  currentSession: () => request<{ user: StaffUser | null }>("/auth/session"),
+  login: (body: { username: string; password: string }) =>
+    request<{ user: StaffUser; expiresAt: string }>("/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  changeOwnPassword: (body: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean }>("/auth/change-password", { method: "POST", body: JSON.stringify(body) }),
+  logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
+  staff: () => request<StaffAccount[]>("/staff"),
+  createStaff: (body: { username: string; displayName: string; password: string; role: StaffRole }) =>
+    request<StaffAccount>("/staff", { method: "POST", body: JSON.stringify(body) }),
+  updateStaffStatus: (id: string, active: boolean) =>
+    request<StaffAccount>(`/staff/${id}`, { method: "PATCH", body: JSON.stringify({ active }) }),
+  resetStaffPassword: (id: string, password: string) =>
+    request<{ ok: boolean }>(`/staff/${id}/reset-password`, { method: "POST", body: JSON.stringify({ password }) }),
   customers: () => request<Customer[]>("/customers"),
   createCustomer: (body: unknown) =>
     request<Customer>("/customers", { method: "POST", body: JSON.stringify(body) }),

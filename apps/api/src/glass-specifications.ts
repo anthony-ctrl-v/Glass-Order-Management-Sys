@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { CatalogKind, Prisma } from "@prisma/client";
+import { requireRoles } from "./auth.js";
 import { prisma } from "./db.js";
 import { NotFoundError } from "./errors.js";
 import { lockOrder } from "./order-lock.js";
@@ -14,6 +15,16 @@ import {
 
 export const glassCatalogRouter = Router();
 export const glassSpecificationsRouter = Router();
+
+for (const router of [glassCatalogRouter, glassSpecificationsRouter]) {
+  router.use((request, response, next) => {
+    if (request.method === "GET") {
+      next();
+      return;
+    }
+    requireRoles("ADMINISTRATOR")(request, response, next);
+  });
+}
 
 glassCatalogRouter.get("/", async (_request, response, next) => {
   try {

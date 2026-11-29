@@ -66,3 +66,41 @@ export const updateOrderItemSchema = z.object({
   quantity: z.number().int().positive().max(100_000),
   unitPrice: unitPriceSchema,
 });
+
+export const staffRoles = ["ADMINISTRATOR", "SUPERVISOR", "PRODUCTION_STAFF"] as const;
+export type StaffRole = typeof staffRoles[number];
+
+export const usernameSchema = z.string()
+  .trim()
+  .min(3)
+  .max(64)
+  .regex(/^[A-Za-z0-9._-]+$/, "Use letters, numbers, periods, underscores, or hyphens.")
+  .transform((username) => username.toLowerCase());
+
+export const displayNameSchema = z.string().trim().min(1).max(120);
+export const passwordSchema = z.string().min(1).max(128);
+
+export const staffLoginSchema = z.object({
+  username: usernameSchema,
+  password: z.string().min(1).max(128),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: passwordSchema,
+});
+
+export const createStaffSchema = z.object({
+  username: usernameSchema,
+  displayName: displayNameSchema,
+  password: passwordSchema,
+  role: z.enum(staffRoles).default("PRODUCTION_STAFF"),
+});
+
+export const updateStaffStatusSchema = z.object({
+  active: z.boolean(),
+});
+
+export const resetStaffPasswordSchema = z.object({
+  password: passwordSchema,
+});

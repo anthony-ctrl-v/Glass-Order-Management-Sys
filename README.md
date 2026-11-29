@@ -34,7 +34,7 @@ Implementation is being delivered in four milestones. Milestone 1 covers custome
 
 ## Development Status
 
-Milestone 1 (customers and orders) and Milestone 2 (glass products and specifications) are merged into `main`. Milestone 2 includes editable glass catalogs, pane and surface specifications, per-product Low-E support with required Side A/Side B orientation, interlayers, insulating cavities, and order-item specification views. Physical Tracking scope is agreed and tracked by issues #18–#20; implementation has started with the physical unit and pane data model. Production Workflow is the next milestone.
+Milestones 1 (customers and orders), 2 (glass products and specifications), and 3 (Physical Tracking) are merged into `main`. Production Workflow issues #24–#30 are defined; issue #24 (staff accounts and sign-in) is in progress on `feature/issue-24-staff-accounts`.
 
 ## Basic Local Setup
 
@@ -50,9 +50,13 @@ Milestone 1 (customers and orders) and Milestone 2 (glass products and specifica
    The shadow database is used by Prisma to safely check migrations. The Homebrew development cluster uses local trust authentication by default. Keep the server bound to localhost; use password authentication and a non-publicly accessible database for any shared or deployed environment.
 5. Copy `apps/api/.env.example` to `apps/api/.env`.
 6. Run `npm run db:migrate` to create the database tables.
-7. Run `npm run dev`, then open the frontend at <http://localhost:5173>.
+7. Run `npm run staff:create-admin` once to create the first Administrator account. The command prompts for a username and display name, then asks for a password twice without echoing it. Any non-empty password up to 128 characters is accepted.
+8. Run `npm run dev`, then open the frontend at <http://localhost:5173> and sign in.
 
 The API runs at <http://localhost:3001>; Vite proxies `/api` requests to it during development.
 Do not commit `.env` files or credentials.
+
+All business APIs require an active staff session; health checks and authentication/session endpoints are public. Administrators can manage orders, customers, and glass catalogs. Administrators and Supervisors can create, disable, and reset non-Administrator staff accounts; only Administrators can create or manage Administrator accounts. Production Staff can sign in and view records, but cannot make changes. Production Workflow editing and scanning screens are being delivered in the remaining milestone issues.
+Staff can change their own password from the top-right account menu by confirming their current password. Changing it signs out their other active sessions. New staff accounts are created from the Staff directory when needed.
 
 For current project activity and verification notes, see `AGENT-LOG.md`.

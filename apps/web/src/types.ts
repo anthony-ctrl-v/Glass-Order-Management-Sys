@@ -177,3 +177,17 @@ export type Order = {
   customer: Customer;
   items: OrderItem[];
 };
+
+export type StaffRole = "ADMINISTRATOR" | "SUPERVISOR" | "PRODUCTION_STAFF";
+
+export type StaffUser = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: StaffRole;
+  active: boolean;
+};
+
+export type StaffAccount = StaffUser & {
+  createdAt: string;
+};
