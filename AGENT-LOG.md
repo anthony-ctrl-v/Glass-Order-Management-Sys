@@ -296,3 +296,21 @@ This file records agent-assisted work and the related user verification for this
   - Migration: `20261204004407_automatically_create_checklists`
   - Commit or tag: None
   - Pull request: None
+
+## Issue #024 — Record Scans and Handoffs (GitHub #27)
+
+- Date: 2026-12-04
+- Agent: GitHub Copilot
+- Work completed: Added persisted production task statuses and append-only scan history with staff-name snapshots, scanned identifiers, actions, and timestamps. Added authenticated lookup and scan APIs, department-based update permissions, and sequential handoffs. The previous department can optionally stage the next task after all prior applicable work is Ready; the receiving department then confirms Received before continuing work. The previous receive-first flow remains available. The first scan sets `startedAt`, locking checklist reordering. Added a production scanning workspace and authenticated Server-Sent Events (SSE) that notify connected clients by order ID so they can reload authoritative tracking data; reconnects also refresh loaded views. Added migrations `20261204014217_record_production_scans` and `20261204020534_add_outgoing_handoff_staging`.
+- Tests or checks run: All 54 API tests passed; API and web production builds passed. Temporary live API/database integration checks verified authenticated lookup, available actions, staff attribution, status persistence, first-scan `startedAt`, department restrictions, sender-side staging, receiving confirmation, checklist reorder locking, and one scan notifying two separately authenticated SSE clients. Temporary database records and accounts were removed. Prisma schema validation passed, all 11 migrations are applied, and `git diff --check` passed. The local browser app loaded successfully; signed-in browser UI testing remains pending.
+- User decisions: The user chose to include SSE for live updates across signed-in tabs/accounts. Scans use existing pane or unit identifiers. The previous department may stage work at the next department after finishing; the receiving department confirms receipt when ready to work.
+- User verification: Pending.
+- Follow-up:
+  - Verify the signed-in scan interface and live updates in separate browser profiles before PR preparation.
+  - Commit, push, and open a PR when requested.
+- Related Work:
+  - Issue: #27 — Record scans and handoffs (Production Workflow milestone)
+  - Branch: `feature/issue-27-record-scans-and-handoffs`
+  - Migrations: `20261204014217_record_production_scans`, `20261204020534_add_outgoing_handoff_staging`
+  - Commit or tag: None
+  - Pull request: None

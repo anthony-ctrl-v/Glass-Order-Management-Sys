@@ -22,7 +22,41 @@ export type ProductionChecklistTask = {
   id: string;
   detailSnapshot: string | null;
   startedAt: string | null;
+  status: ProductionTaskStatus;
+  scanEvents: ProductionTaskScanEvent[];
   checklistStep: Pick<OrderChecklistStep, "stepCodeSnapshot" | "nameSnapshot" | "departmentNameSnapshot" | "delayTargetWorkdays" | "sortOrder">;
+};
+
+export type ProductionTaskStatus = "PENDING" | "RECEIVED" | "STAGED" | "IN_PROGRESS" | "READY";
+export type ProductionScanAction = Exclude<ProductionTaskStatus, "PENDING"> | "STAGED_FOR_NEXT_DEPARTMENT";
+
+export type ProductionTaskScanEvent = {
+  id?: string;
+  action: ProductionScanAction;
+  scannedIdentifier?: string;
+  staffNameSnapshot: string;
+  createdAt: string;
+};
+
+export type ProductionScanTask = ProductionChecklistTask & {
+  targetIdentifier: string;
+  targetLabel: string;
+  canUpdate: boolean;
+  canStageForNextDepartment: boolean;
+  waitingForPreviousWork: boolean;
+  availableActions: ProductionScanAction[];
+  checklistStep: Pick<OrderChecklistStep, "stepCodeSnapshot" | "nameSnapshot" | "scopeSnapshot" | "departmentNameSnapshot" | "sortOrder">;
+};
+
+export type ProductionScanLookup = {
+  orderId: string;
+  orderNumber: number;
+  identifier: string;
+  kind: "UNIT" | "PANE";
+  unitIdentifier: string;
+  unitNumber: number;
+  panePosition: number | null;
+  tasks: ProductionScanTask[];
 };
 
 export type OrderPhysicalTracking = {

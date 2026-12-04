@@ -8,6 +8,7 @@ import { ConflictError, NotFoundError } from "./errors.js";
 import { glassCatalogRouter, glassSpecificationsRouter } from "./glass-specifications.js";
 import { ordersRouter } from "./orders.js";
 import { productionSetupRouter } from "./production-setup.js";
+import { productionScansRouter } from "./production-scans.js";
 import { staffRouter } from "./staff.js";
 
 export const app = express();
@@ -22,6 +23,7 @@ app.use("/api/auth", authRouter);
 app.use("/api", requireAuthentication);
 app.use("/api/staff", staffRouter);
 app.use("/api/production-setup", productionSetupRouter);
+app.use("/api/production-scans", productionScansRouter);
 app.use("/api/customers", customersRouter);
 app.use("/api/orders", ordersRouter);
 app.use("/api/glass-catalogs", glassCatalogRouter);

@@ -6,8 +6,10 @@ import {
   changePasswordSchema,
   createDepartmentSchema,
   createProductionStepSchema,
+  productionScanSchema,
   reorderChecklistSchema,
   resetStaffPasswordSchema,
+  scanIdentifierSchema,
   staffLoginSchema,
   updateDepartmentSchema,
   updateOrderItemSchema,
@@ -188,6 +190,23 @@ test("requires a unique non-empty sequence when reordering checklist steps", () 
   assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1", "step-2"] }).success, true);
   assert.equal(reorderChecklistSchema.safeParse({ stepIds: [] }).success, false);
   assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1", "step-1"] }).success, false);
+});
+
+test("validates and trims production scan identifiers and actions", () => {
+  assert.equal(scanIdentifierSchema.parse(" 123-1-2 "), "123-1-2");
+  assert.deepEqual(productionScanSchema.parse({
+    identifier: " 123-1-2 ",
+    taskId: "task-1",
+    action: "STAGED",
+  }), { identifier: "123-1-2", taskId: "task-1", action: "STAGED" });
+  assert.equal(productionScanSchema.safeParse({
+    identifier: "123-1-2",
+    taskId: "task-1",
+    action: "STAGED_FOR_NEXT_DEPARTMENT",
+  }).success, true);
+  assert.equal(productionScanSchema.safeParse({ identifier: " ", taskId: "task-1", action: "STAGED" }).success, false);
+  assert.equal(productionScanSchema.safeParse({ identifier: "123-1-2", taskId: "", action: "STAGED" }).success, false);
+  assert.equal(productionScanSchema.safeParse({ identifier: "123-1-2", taskId: "task-1", action: "UNKNOWN" }).success, false);
 });
 
 test("normalizes usernames at login without trimming or changing the password", () => {

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "
 import { api } from "./api";
 import { GlassCatalogManager } from "./GlassCatalogManager";
 import { GlassUnitEditor } from "./GlassUnitEditor";
+import { ProductionScanWorkspace } from "./ProductionScanWorkspace";
 import { ProductionSetup } from "./ProductionSetup";
 import { StaffLogin } from "./StaffLogin";
 import { StaffManager } from "./StaffManager";
@@ -126,6 +127,13 @@ type PhysicalTrackingDisplayProps = {
 };
 
 const noChecklistSteps: OrderChecklistStep[] = [];
+const productionTaskStatusLabels: Record<ProductionChecklistTask["status"], string> = {
+  PENDING: "Not started",
+  RECEIVED: "Received",
+  STAGED: "Staged",
+  IN_PROGRESS: "In progress",
+  READY: "Ready",
+};
 
 function PhysicalTrackingDisplay({
   lineNumber,
@@ -166,7 +174,9 @@ function ChecklistTaskList({ label, tasks }: { label: string; tasks: ProductionC
       <ol className="physical-task-list">
         {tasks.map((task) => <li key={task.id}>
           <span>{task.checklistStep.nameSnapshot}{task.detailSnapshot ? ` — ${task.detailSnapshot}` : ""}</span>
+          <span className={`task-status ${task.status.toLowerCase().replaceAll("_", "-")}`}>{productionTaskStatusLabels[task.status]}</span>
           <small>{task.checklistStep.departmentNameSnapshot} · {task.checklistStep.delayTargetWorkdays} workday target</small>
+          {task.scanEvents[0] && <small>Last updated by {task.scanEvents[0].staffNameSnapshot} · {new Date(task.scanEvents[0].createdAt).toLocaleString()}</small>}
         </li>)}
       </ol>
     </div>
@@ -403,7 +413,7 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [physicalTrackingByOrder, setPhysicalTrackingByOrder] = useState<Record<string, OrderPhysicalTracking>>({});
   const [glassCatalogs, setGlassCatalogs] = useState<GlassCatalogEntry[]>([]);
-  const [activeView, setActiveView] = useState<"orders" | "catalogs" | "staff" | "productionSetup">("orders");
+  const [activeView, setActiveView] = useState<"orders" | "catalogs" | "staff" | "productionSetup" | "productionScans">("orders");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [editingSpecItemId, setEditingSpecItemId] = useState<string | null>(null);
   const [editingOrderItem, setEditingOrderItem] = useState<OrderItemEditDraft | null>(null);
@@ -425,8 +435,14 @@ export default function App() {
   const [releasingOrderId, setReleasingOrderId] = useState<string | null>(null);
   const [loadingTrackingOrderId, setLoadingTrackingOrderId] = useState<string | null>(null);
   const [savingChecklistOrderId, setSavingChecklistOrderId] = useState<string | null>(null);
+  const [latestScanUpdate, setLatestScanUpdate] = useState<{ orderId: string; sequence: number } | null>(null);
+  const [scanConnectionVersion, setScanConnectionVersion] = useState(0);
+  const [scanStreamConnected, setScanStreamConnected] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const scanUpdateSequence = useRef(0);
+  const physicalTrackingByOrderRef = useRef(physicalTrackingByOrder);
+  physicalTrackingByOrderRef.current = physicalTrackingByOrder;
 
   async function refresh() {
     setError("");
@@ -529,6 +545,40 @@ export default function App() {
       setLoading(true);
       void refresh();
     }
+  }, [currentStaff?.id]);
+
+  useEffect(() => {
+    if (!currentStaff) return;
+
+    const source = new EventSource("/api/production-scans/events", { withCredentials: true });
+    const refreshTracking = (orderId: string) => {
+      void api.orderPhysicalTracking(orderId)
+        .then((tracking) => setPhysicalTrackingByOrder((current) => ({ ...current, [orderId]: tracking })))
+        .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Could not refresh production tracking."));
+    };
+    const refreshLoadedTracking = () => {
+      for (const orderId of Object.keys(physicalTrackingByOrderRef.current)) refreshTracking(orderId);
+    };
+    const handleScanUpdate = (event: Event) => {
+      const orderId = (event as MessageEvent<string>).data;
+      if (!orderId) return;
+      scanUpdateSequence.current += 1;
+      setLatestScanUpdate({ orderId, sequence: scanUpdateSequence.current });
+      if (physicalTrackingByOrderRef.current[orderId]) refreshTracking(orderId);
+    };
+
+    source.onopen = () => {
+      setScanStreamConnected(true);
+      setScanConnectionVersion((current) => current + 1);
+      refreshLoadedTracking();
+    };
+    source.onerror = () => setScanStreamConnected(false);
+    source.addEventListener("production-scan", handleScanUpdate);
+    source.addEventListener("session-expired", () => window.dispatchEvent(new Event("goms:session-expired")));
+    return () => {
+      source.close();
+      setScanStreamConnected(false);
+    };
   }, [currentStaff?.id]);
 
   useEffect(() => {
@@ -755,6 +805,7 @@ export default function App() {
         </a>
         <nav className="topbar-nav" aria-label="Main navigation">
           <button type="button" className={activeView === "orders" ? "active" : ""} onClick={() => setActiveView("orders")}>Orders</button>
+          <button type="button" className={activeView === "productionScans" ? "active" : ""} onClick={() => setActiveView("productionScans")}>Production scans</button>
           {isAdministrator && <button type="button" className={activeView === "catalogs" ? "active" : ""} onClick={() => setActiveView("catalogs")}>Glass catalogs</button>}
           {canManageStaff && <button type="button" className={activeView === "staff" ? "active" : ""} onClick={() => setActiveView("staff")}>Staff</button>}
           {canManageStaff && <button type="button" className={activeView === "productionSetup" ? "active" : ""} onClick={() => setActiveView("productionSetup")}>Production setup</button>}
@@ -772,13 +823,14 @@ export default function App() {
       <main className="page">
         <section className="intro">
           <div>
-            <p className="eyebrow">WORKSPACE / {activeView === "orders" ? "ORDERS" : activeView === "catalogs" ? "GLASS CATALOGS" : activeView === "staff" ? "STAFF ACCOUNTS" : "PRODUCTION SETUP"}</p>
-            <h1>{activeView === "orders" ? "Orders, with the glass details." : activeView === "catalogs" ? "Manage glass reference data." : activeView === "staff" ? "Manage staff access." : "Configure production workflow."}</h1>
+            <p className="eyebrow">WORKSPACE / {activeView === "orders" ? "ORDERS" : activeView === "catalogs" ? "GLASS CATALOGS" : activeView === "staff" ? "STAFF ACCOUNTS" : activeView === "productionScans" ? "PRODUCTION SCANS" : "PRODUCTION SETUP"}</p>
+            <h1>{activeView === "orders" ? "Orders, with the glass details." : activeView === "catalogs" ? "Manage glass reference data." : activeView === "staff" ? "Manage staff access." : activeView === "productionScans" ? "Record production handoffs." : "Configure production workflow."}</h1>
             <p className="intro-copy">{activeView === "orders"
               ? isAdministrator ? "Review orders and manage customer, pricing, and glass-specification details." : "Review orders and their physical tracking details. Order changes are restricted to Administrators."
               : activeView === "catalogs" ? "Maintain the product and process catalogs used by glass-unit specifications."
                 : activeView === "staff" ? "Create staff logins, assign departments, disable accounts, and reset passwords. Existing passwords are never displayed."
-                  : "Set up departments and production steps with default work areas and delay targets."}</p>
+                  : activeView === "productionScans" ? "Scan physical pane or unit identifiers to record production status and department handoffs."
+                    : "Set up departments and production steps with default work areas and delay targets."}</p>
           </div>
           {(activeView === "orders" || activeView === "catalogs") && <div className="intro-stat"><strong>{activeView === "orders" ? orders.length : glassCatalogs.length}</strong><span>{activeView === "orders" ? "orders on file" : "catalog entries"}</span></div>}
         </section>
@@ -790,6 +842,12 @@ export default function App() {
             <StaffManager currentUser={currentStaff} />
           ) : activeView === "productionSetup" ? (
             <ProductionSetup />
+          ) : activeView === "productionScans" ? (
+            <ProductionScanWorkspace
+              latestScanUpdate={latestScanUpdate}
+              connectionVersion={scanConnectionVersion}
+              isLiveConnected={scanStreamConnected}
+            />
           ) : activeView === "catalogs" ? (
             <GlassCatalogManager entries={glassCatalogs} onChanged={() => void refresh()} />
           ) : <div className="workspace-grid">

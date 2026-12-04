@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { glassUnitSchema } from "./glass-validation.js";
+import { productionScanActions } from "./production-scan-rules.js";
 
 const optionalText = z.string().trim().max(250).optional().nullable();
 
@@ -72,6 +73,13 @@ export const reorderChecklistSchema = z.object({
     (stepIds) => new Set(stepIds).size === stepIds.length,
     "Checklist steps must be unique.",
   ),
+});
+
+export const scanIdentifierSchema = z.string().trim().min(1).max(120);
+export const productionScanSchema = z.object({
+  identifier: scanIdentifierSchema,
+  taskId: z.string().min(1).max(128),
+  action: z.enum(productionScanActions),
 });
 
 export const staffRoles = ["ADMINISTRATOR", "SUPERVISOR", "PRODUCTION_STAFF"] as const;

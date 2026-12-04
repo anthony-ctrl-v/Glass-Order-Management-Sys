@@ -16,6 +16,12 @@ export const physicalUnitTrackingSelect = {
         id: true,
         detailSnapshot: true,
         startedAt: true,
+        status: true,
+        scanEvents: {
+          orderBy: { createdAt: "desc" as const },
+          take: 1,
+          select: { action: true, staffNameSnapshot: true, createdAt: true },
+        },
         checklistStep: {
           select: {
             stepCodeSnapshot: true,
@@ -42,6 +48,12 @@ export const physicalUnitTrackingSelect = {
             id: true,
             detailSnapshot: true,
             startedAt: true,
+            status: true,
+            scanEvents: {
+              orderBy: { createdAt: "desc" as const },
+              take: 1,
+              select: { action: true, staffNameSnapshot: true, createdAt: true },
+            },
             checklistStep: {
               select: {
                 stepCodeSnapshot: true,
