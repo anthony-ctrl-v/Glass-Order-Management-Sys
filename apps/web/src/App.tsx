@@ -12,8 +12,11 @@ import type {
   GlassUnit,
   GlassUnitInput,
   Order,
+  OrderChecklistStep,
   OrderItem,
+  OrderPhysicalTracking,
   OrderItemPhysicalTracking,
+  ProductionChecklistTask,
   StaffRole,
   StaffUser,
 } from "./types";
@@ -122,6 +125,8 @@ type PhysicalTrackingDisplayProps = {
   onRetry: () => void;
 };
 
+const noChecklistSteps: OrderChecklistStep[] = [];
+
 function PhysicalTrackingDisplay({
   lineNumber,
   isLoading,
@@ -140,11 +145,132 @@ function PhysicalTrackingDisplay({
         <ol className="physical-unit-list">
           {tracking.physicalUnits.map((unit) => <li className="physical-unit" key={unit.id}>
             <div className="physical-unit-heading"><strong>Unit {unit.unitNumber}</strong><code>{unit.identifier}</code></div>
+            {unit.checklistTasks.length > 0 && <ChecklistTaskList label="Unit checklist" tasks={unit.checklistTasks} />}
             <ul className="physical-pane-list">
-              {unit.panes.map((pane) => <li key={pane.id}><span>Pane {pane.panePosition}</span><code>{pane.identifier}</code></li>)}
+              {unit.panes.map((pane) => <li key={pane.id}>
+                <span>Pane {pane.panePosition}</span><code>{pane.identifier}</code>
+                {pane.checklistTasks.length > 0 && <ChecklistTaskList label="Pane checklist" tasks={pane.checklistTasks} />}
+              </li>)}
             </ul>
           </li>)}
         </ol>
+      )}
+    </section>
+  );
+}
+
+function ChecklistTaskList({ label, tasks }: { label: string; tasks: ProductionChecklistTask[] }) {
+  return (
+    <div className="checklist-task-group">
+      <strong>{label}</strong>
+      <ol className="physical-task-list">
+        {tasks.map((task) => <li key={task.id}>
+          <span>{task.checklistStep.nameSnapshot}{task.detailSnapshot ? ` — ${task.detailSnapshot}` : ""}</span>
+          <small>{task.checklistStep.departmentNameSnapshot} · {task.checklistStep.delayTargetWorkdays} workday target</small>
+        </li>)}
+      </ol>
+    </div>
+  );
+}
+
+type OrderChecklistEditorProps = {
+  orderNumber: number;
+  steps: OrderChecklistStep[];
+  isLoading: boolean;
+  canReorder: boolean;
+  isAdministrator: boolean;
+  isSaving: boolean;
+  onSave: (stepIds: string[]) => Promise<boolean>;
+};
+
+function OrderChecklistEditor({
+  orderNumber,
+  steps,
+  isLoading,
+  canReorder,
+  isAdministrator,
+  isSaving,
+  onSave,
+}: OrderChecklistEditorProps) {
+  const [orderedIds, setOrderedIds] = useState(() => steps.map(({ id }) => id));
+  const [isEditing, setIsEditing] = useState(false);
+
+  useEffect(() => {
+    setOrderedIds(steps.map(({ id }) => id));
+    setIsEditing(false);
+  }, [steps]);
+
+  const orderedSteps = orderedIds
+    .map((id) => steps.find((step) => step.id === id))
+    .filter((step): step is OrderChecklistStep => step !== undefined);
+  const hasChanges = orderedSteps.some((step, index) => steps[index]?.id !== step.id);
+
+  function canMoveStep(index: number, direction: -1 | 1) {
+    const targetIndex = index + direction;
+    const moving = orderedSteps[index];
+    const target = orderedSteps[targetIndex];
+    if (!moving || !target || moving.scopeSnapshot !== target.scopeSnapshot) return false;
+    return !(
+      (moving.stepCodeSnapshot === "LAMINATION" && target.stepCodeSnapshot === "INSULATION")
+      || (moving.stepCodeSnapshot === "INSULATION" && target.stepCodeSnapshot === "LAMINATION")
+    );
+  }
+
+  function moveStep(index: number, direction: -1 | 1) {
+    const targetIndex = index + direction;
+    if (!isEditing || !canReorder || isSaving || targetIndex < 0 || targetIndex >= orderedIds.length || !canMoveStep(index, direction)) return;
+    setOrderedIds((current) => {
+      const next = [...current];
+      [next[index], next[targetIndex]] = [next[targetIndex]!, next[index]!];
+      return next;
+    });
+  }
+
+  function cancelEditing() {
+    setOrderedIds(steps.map(({ id }) => id));
+    setIsEditing(false);
+  }
+
+  async function saveChanges() {
+    if (!hasChanges || isSaving) return;
+    if (await onSave(orderedIds)) setIsEditing(false);
+  }
+
+  return (
+    <section className="checklist-workflow" aria-label={`Checklist workflow for order ${orderNumber}`}>
+      <div className="checklist-workflow-heading">
+        <div><p className="eyebrow">GENERATED FROM GLASS SPECIFICATIONS</p><h4>Production checklist workflow</h4></div>
+        {steps.length > 0 && <span className="count-pill">{steps.length} step types</span>}
+      </div>
+      {isLoading ? <p className="form-hint">Loading generated checklists…</p> : steps.length === 0 ? (
+        <p className="form-hint">No generated checklist steps were found for this released order.</p>
+      ) : (
+        <>
+          <p className="form-hint">Step defaults are saved with this order. Reorder before production starts; pane work stays before unit assembly and lamination stays before insulation. Steps cannot be added or removed here.</p>
+          <ol className="checklist-order-list">
+            {orderedSteps.map((step, index) => <li key={step.id}>
+              <span className="checklist-order-number">{index + 1}</span>
+              <span className="checklist-order-label"><strong>{step.nameSnapshot}</strong><small>{step.scopeSnapshot === "PANE" ? "Pane" : "Unit"} work · {step.departmentNameSnapshot} · {step.taskCount} task{step.taskCount === 1 ? "" : "s"}</small></span>
+              {isEditing && isAdministrator && <span className="checklist-order-controls">
+                <button className="edit-button" type="button" aria-label={`Move ${step.nameSnapshot} up`} disabled={!canReorder || isSaving || !canMoveStep(index, -1)} onClick={() => moveStep(index, -1)}>↑</button>
+                <button className="edit-button" type="button" aria-label={`Move ${step.nameSnapshot} down`} disabled={!canReorder || isSaving || !canMoveStep(index, 1)} onClick={() => moveStep(index, 1)}>↓</button>
+              </span>}
+            </li>)}
+          </ol>
+          {isAdministrator && !canReorder && <p className="form-hint">Reordering is locked because production has started or this order was cancelled.</p>}
+          {isAdministrator && (canReorder || isEditing) && <div className="item-edit-actions">
+            {isEditing ? (
+              <>
+                {hasChanges && <button className="primary-button" type="button" disabled={!canReorder || isSaving} onClick={() => void saveChanges()}>
+                  {isSaving ? "Saving workflow…" : "Save workflow order"}
+                </button>}
+                <button className="secondary-button" type="button" disabled={isSaving} onClick={cancelEditing}>Cancel</button>
+              </>
+            ) : (
+              <button className="edit-button" type="button" onClick={() => setIsEditing(true)}>Edit workflow</button>
+            )}
+          </div>}
+        </>
       )}
     </section>
   );
@@ -275,7 +401,7 @@ export default function App() {
   const [currentStaff, setCurrentStaff] = useState<StaffUser | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [physicalTrackingByOrder, setPhysicalTrackingByOrder] = useState<Record<string, OrderItemPhysicalTracking[]>>({});
+  const [physicalTrackingByOrder, setPhysicalTrackingByOrder] = useState<Record<string, OrderPhysicalTracking>>({});
   const [glassCatalogs, setGlassCatalogs] = useState<GlassCatalogEntry[]>([]);
   const [activeView, setActiveView] = useState<"orders" | "catalogs" | "staff" | "productionSetup">("orders");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
@@ -298,6 +424,7 @@ export default function App() {
   const [savingOrderItem, setSavingOrderItem] = useState(false);
   const [releasingOrderId, setReleasingOrderId] = useState<string | null>(null);
   const [loadingTrackingOrderId, setLoadingTrackingOrderId] = useState<string | null>(null);
+  const [savingChecklistOrderId, setSavingChecklistOrderId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -341,6 +468,25 @@ export default function App() {
       setError(caught instanceof Error ? caught.message : "Could not load physical tracking.");
     } finally {
       setLoadingTrackingOrderId((current) => current === orderId ? null : current);
+    }
+  }
+
+  async function saveChecklistOrder(orderId: string, stepIds: string[]): Promise<boolean> {
+    setSavingChecklistOrderId(orderId);
+    setError("");
+    setNotice("");
+    try {
+      await api.reorderOrderChecklist(orderId, stepIds);
+      const tracking = await api.orderPhysicalTracking(orderId);
+      setPhysicalTrackingByOrder((current) => ({ ...current, [orderId]: tracking }));
+      const order = orders.find(({ id }) => id === orderId);
+      setNotice(order ? `Order #${order.orderNumber} checklist workflow updated.` : "Checklist workflow updated.");
+      return true;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not reorder the checklist workflow.");
+      return false;
+    } finally {
+      setSavingChecklistOrderId((current) => current === orderId ? null : current);
     }
   }
 
@@ -679,13 +825,13 @@ export default function App() {
                               order.releasedAt ? <div className="release-info" role="status">
                                 <strong>Released</strong>
                                 <span>{new Date(order.releasedAt).toLocaleString()}</span>
-                                <span>Order details are locked.</span>
+                                <span>Order details are locked; checklist order may be adjusted before production starts by an Administrator.</span>
                               </div> : <p className="form-hint">This order has not been released.</p>
                             ) : order.releasedAt ? (
                               <div className="release-info" role="status">
                                 <strong>Released</strong>
                                 <span>{new Date(order.releasedAt).toLocaleString()}</span>
-                                <span>Order details are locked.</span>
+                                <span>Order details are locked. Checklist steps can be reordered before production starts.</span>
                               </div>
                             ) : order.status === "OPEN" ? (
                               <div className="release-controls">
@@ -697,6 +843,15 @@ export default function App() {
                             ) : (
                               <p className="form-hint">{order.status === "DRAFT" ? "Change the order status to Open before releasing it." : "Cancelled orders cannot be released."}</p>
                             )}
+                            {order.releasedAt && <OrderChecklistEditor
+                              orderNumber={order.orderNumber}
+                              steps={physicalTrackingByOrder[order.id]?.checklistSteps ?? noChecklistSteps}
+                              isLoading={loadingTrackingOrderId === order.id}
+                              canReorder={Boolean(physicalTrackingByOrder[order.id]?.canReorderChecklist) && order.status !== "CANCELLED"}
+                              isAdministrator={isAdministrator}
+                              isSaving={savingChecklistOrderId === order.id}
+                              onSave={(stepIds) => saveChecklistOrder(order.id, stepIds)}
+                            />}
                             {order.items.map((item) => <section className="order-item-detail" key={item.id}>
                             <div className="item-detail-heading">
                               <div>
@@ -733,7 +888,7 @@ export default function App() {
                               lineNumber={item.lineNumber}
                               isLoading={loadingTrackingOrderId === order.id}
                               hasLoaded={physicalTrackingByOrder[order.id] !== undefined}
-                              tracking={physicalTrackingByOrder[order.id]?.find((entry) => entry.id === item.id)}
+                              tracking={physicalTrackingByOrder[order.id]?.items.find((entry) => entry.id === item.id)}
                               onRetry={() => void loadPhysicalTracking(order.id)}
                             />}
                             {isAdministrator && editingSpecItemId === item.id && <GlassUnitEditor orderItemId={item.id} unit={item.glassUnit} catalogs={glassCatalogs} onSaved={() => void refresh()} />}

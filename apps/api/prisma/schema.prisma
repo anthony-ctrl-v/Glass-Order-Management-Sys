@@ -39,6 +39,11 @@ enum SurfaceSide {
   B
 }
 
+enum ChecklistStepScope {
+  PANE
+  UNIT
+}
+
 enum StaffRole {
   ADMINISTRATOR
   SUPERVISOR
@@ -84,11 +89,11 @@ model CustomerContact {
 }
 
 model Order {
-  id                   String      @id @default(cuid())
-  orderNumber          Int         @unique @default(autoincrement())
+  id                   String               @id @default(cuid())
+  orderNumber          Int                  @unique @default(autoincrement())
   customerId           String
-  dueDate              DateTime?   @db.Date
-  status               OrderStatus @default(OPEN)
+  dueDate              DateTime?            @db.Date
+  status               OrderStatus          @default(OPEN)
   releasedAt           DateTime?
   billingAddressLine1  String?
   billingAddressLine2  String?
@@ -105,10 +110,11 @@ model Order {
   shippingContactName  String?
   shippingContactPhone String?
   shippingContactEmail String?
-  customer             Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer             Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
   items                OrderItem[]
-  createdAt            DateTime    @default(now())
-  updatedAt            DateTime    @updatedAt
+  checklistSteps       OrderChecklistStep[]
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
 
   @@index([customerId, createdAt])
   @@index([status, dueDate])
@@ -132,26 +138,28 @@ model OrderItem {
 }
 
 model PhysicalGlassUnit {
-  id          String         @id @default(cuid())
-  orderItemId String
-  unitNumber  Int
-  identifier  String         @unique
-  orderItem   OrderItem      @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  panes       PhysicalPane[]
-  createdAt   DateTime       @default(now())
+  id             String                    @id @default(cuid())
+  orderItemId    String
+  unitNumber     Int
+  identifier     String                    @unique
+  orderItem      OrderItem                 @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  panes          PhysicalPane[]
+  checklistTasks ProductionChecklistTask[]
+  createdAt      DateTime                  @default(now())
 
   @@unique([orderItemId, unitNumber])
 }
 
 model PhysicalPane {
-  id                  String            @id @default(cuid())
+  id                  String                    @id @default(cuid())
   physicalUnitId      String
   paneSpecificationId String
   panePosition        Int
-  identifier          String            @unique
-  physicalUnit        PhysicalGlassUnit @relation(fields: [physicalUnitId], references: [id], onDelete: Restrict)
-  paneSpecification   PaneSpecification @relation(fields: [paneSpecificationId], references: [id], onDelete: Restrict)
-  createdAt           DateTime          @default(now())
+  identifier          String                    @unique
+  physicalUnit        PhysicalGlassUnit         @relation(fields: [physicalUnitId], references: [id], onDelete: Restrict)
+  paneSpecification   PaneSpecification         @relation(fields: [paneSpecificationId], references: [id], onDelete: Restrict)
+  checklistTasks      ProductionChecklistTask[]
+  createdAt           DateTime                  @default(now())
 
   @@unique([physicalUnitId, panePosition])
   @@unique([physicalUnitId, paneSpecificationId])
@@ -166,6 +174,7 @@ model GlassCatalogEntry {
   description          String?
   hasLowESide          Boolean                @default(false)
   facilityWorkRequired Boolean                @default(false)
+  isPainting           Boolean                @default(false)
   active               Boolean                @default(true)
   paneSpecifications   PaneSpecification[]    @relation("PaneGlassProduct")
   surfaceTreatments    PaneSurfaceTreatment[]
@@ -316,6 +325,7 @@ model Department {
   name             String               @unique
   staffAssignments StaffDepartment[]
   productionSteps  ProductionStepType[]
+  checklistSteps   OrderChecklistStep[]
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
 }
@@ -332,13 +342,52 @@ model StaffDepartment {
 }
 
 model ProductionStepType {
-  id                  String     @id @default(cuid())
-  code                String     @unique
-  name                String     @unique
+  id                  String               @id @default(cuid())
+  code                String               @unique
+  name                String               @unique
   defaultDepartmentId String
-  sortOrder           Int        @default(0)
-  delayTargetWorkdays Int        @default(1)
-  defaultDepartment   Department @relation(fields: [defaultDepartmentId], references: [id], onDelete: Restrict)
-  createdAt           DateTime   @default(now())
-  updatedAt           DateTime   @updatedAt
+  sortOrder           Int                  @default(0)
+  delayTargetWorkdays Int                  @default(1)
+  defaultDepartment   Department           @relation(fields: [defaultDepartmentId], references: [id], onDelete: Restrict)
+  checklistSteps      OrderChecklistStep[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+}
+
+model OrderChecklistStep {
+  id                     String                    @id @default(cuid())
+  orderId                String
+  productionStepTypeId   String
+  stepCodeSnapshot       String
+  nameSnapshot           String
+  scopeSnapshot          ChecklistStepScope
+  departmentId           String
+  departmentNameSnapshot String
+  delayTargetWorkdays    Int
+  sortOrder              Int
+  order                  Order                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productionStepType     ProductionStepType        @relation(fields: [productionStepTypeId], references: [id], onDelete: Restrict)
+  department             Department                @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  tasks                  ProductionChecklistTask[]
+  createdAt              DateTime                  @default(now())
+
+  @@unique([orderId, productionStepTypeId])
+  @@unique([orderId, sortOrder])
+}
+
+model ProductionChecklistTask {
+  id                   String             @id @default(cuid())
+  orderChecklistStepId String
+  physicalPaneId       String?
+  physicalUnitId       String?
+  detailSnapshot       String?
+  startedAt            DateTime?
+  checklistStep        OrderChecklistStep @relation(fields: [orderChecklistStepId], references: [id], onDelete: Cascade)
+  physicalPane         PhysicalPane?      @relation(fields: [physicalPaneId], references: [id], onDelete: Cascade)
+  physicalUnit         PhysicalGlassUnit? @relation(fields: [physicalUnitId], references: [id], onDelete: Cascade)
+  createdAt            DateTime           @default(now())
+
+  @@index([orderChecklistStepId])
+  @@index([physicalPaneId])
+  @@index([physicalUnitId])
 }

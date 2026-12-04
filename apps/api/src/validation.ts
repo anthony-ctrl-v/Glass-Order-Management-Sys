@@ -67,6 +67,13 @@ export const updateOrderItemSchema = z.object({
   unitPrice: unitPriceSchema,
 });
 
+export const reorderChecklistSchema = z.object({
+  stepIds: z.array(z.string().min(1)).min(1).max(100).refine(
+    (stepIds) => new Set(stepIds).size === stepIds.length,
+    "Checklist steps must be unique.",
+  ),
+});
+
 export const staffRoles = ["ADMINISTRATOR", "SUPERVISOR", "PRODUCTION_STAFF"] as const;
 export type StaffRole = typeof staffRoles[number];
 

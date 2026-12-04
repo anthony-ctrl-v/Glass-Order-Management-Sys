@@ -69,6 +69,16 @@ glassCatalogRouter.patch("/:id", async (request, response, next) => {
         message: "Only glass products can have a Low-E side.",
       }]);
     }
+    if (
+      (input.kind ?? existing.kind) !== CatalogKind.SURFACE_TREATMENT
+      && (input.isPainting ?? existing.isPainting)
+    ) {
+      throw new z.ZodError([{
+        code: "custom",
+        path: ["isPainting"],
+        message: "Only surface treatments can be marked as painting.",
+      }]);
+    }
     const entry = await prisma.glassCatalogEntry.update({
       where: { id: request.params.id },
       data: input,

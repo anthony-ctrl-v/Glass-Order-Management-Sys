@@ -369,7 +369,7 @@ export function GlassUnitEditor({ orderItemId, unit, initialDraft, catalogs, onS
             return <fieldset className="treatment-fieldset" key={surface.side}>
               <legend>Surface {surfaceNumber} · Side {surface.side} · {surface.side === "A" ? "exterior-facing" : "interior-facing"}</legend>
               {entriesOf(catalogs, "SURFACE_TREATMENT").filter((entry) => entry.active || surface.treatmentIds.includes(entry.id)).map((entry) => (
-                <label key={entry.id}><input type="checkbox" checked={surface.treatmentIds.includes(entry.id)} onChange={() => toggleTreatment(paneIndex, surface.side, entry.id)} /> {entry.name}{entry.facilityWorkRequired ? " · facility work" : ""}</label>
+                <label key={entry.id}><input type="checkbox" checked={surface.treatmentIds.includes(entry.id)} onChange={() => toggleTreatment(paneIndex, surface.side, entry.id)} /> {entry.name}{entry.facilityWorkRequired ? " · facility work" : ""}{entry.isPainting ? " · painting" : ""}</label>
               ))}
               {entriesOf(catalogs, "SURFACE_TREATMENT").length === 0 && <span className="form-hint">No treatment catalog entries yet.</span>}
             </fieldset>;

@@ -32,6 +32,7 @@ export function GlassCatalogManager({ entries, onChanged }: Props) {
   const [description, setDescription] = useState("");
   const [hasLowESide, setHasLowESide] = useState(false);
   const [facilityWorkRequired, setFacilityWorkRequired] = useState(false);
+  const [isPainting, setIsPainting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -45,6 +46,7 @@ export function GlassCatalogManager({ entries, onChanged }: Props) {
     setDescription(entry.description ?? "");
     setHasLowESide(entry.hasLowESide);
     setFacilityWorkRequired(entry.facilityWorkRequired);
+    setIsPainting(entry.isPainting);
     setError("");
     setNotice("");
   }
@@ -56,6 +58,7 @@ export function GlassCatalogManager({ entries, onChanged }: Props) {
     setDescription("");
     setHasLowESide(false);
     setFacilityWorkRequired(false);
+    setIsPainting(false);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -70,6 +73,7 @@ export function GlassCatalogManager({ entries, onChanged }: Props) {
       description: description || null,
       hasLowESide: kind === "GLASS_PRODUCT" && hasLowESide,
       facilityWorkRequired: kind === "SURFACE_TREATMENT" && facilityWorkRequired,
+      isPainting: kind === "SURFACE_TREATMENT" && isPainting,
       active: editingId ? entries.find((entry) => entry.id === editingId)?.active ?? true : true,
     };
     try {
@@ -114,6 +118,8 @@ export function GlassCatalogManager({ entries, onChanged }: Props) {
           {kind === "GLASS_PRODUCT" && <label className="checkbox-label"><input type="checkbox" checked={hasLowESide} onChange={(event) => setHasLowESide(event.target.checked)} /> Product has a Low-E side</label>}
           <label>Description <span className="optional">optional</span><input maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
           {kind === "SURFACE_TREATMENT" && <label className="checkbox-label"><input type="checkbox" checked={facilityWorkRequired} onChange={(event) => setFacilityWorkRequired(event.target.checked)} /> Requires facility work</label>}
+          {kind === "SURFACE_TREATMENT" && <label className="checkbox-label"><input type="checkbox" checked={isPainting} onChange={(event) => setIsPainting(event.target.checked)} /> Generate a Painting task for this treatment</label>}
+          {kind === "SURFACE_TREATMENT" && isPainting && <p className="form-hint">The task will show whether this treatment is on Side A or Side B.</p>}
           <button className="primary-button" disabled={saving}>{saving ? "Saving…" : editingId ? "Update entry" : "Add entry"}<span>→</span></button>
           {editingId && <button className="secondary-button" type="button" onClick={clearForm}>Cancel edit</button>}
         </form>
@@ -127,7 +133,7 @@ export function GlassCatalogManager({ entries, onChanged }: Props) {
             {group.length === 0 ? <p className="muted">No entries yet.</p> : <ul className="customer-list">
               {group.map((entry) => <li key={entry.id}>
                 <span className={`catalog-status ${entry.active ? "active" : ""}`}>{entry.active ? "Active" : "Inactive"}</span>
-                <span className="customer-info"><strong>{entry.name}</strong><small>{[entry.manufacturer, entry.description, entry.hasLowESide ? "Has Low-E side" : null, entry.facilityWorkRequired ? "Requires facility work" : null].filter(Boolean).join(" · ") || "—"}</small></span>
+                <span className="customer-info"><strong>{entry.name}</strong><small>{[entry.manufacturer, entry.description, entry.hasLowESide ? "Has Low-E side" : null, entry.facilityWorkRequired ? "Requires facility work" : null, entry.isPainting ? "Painting task" : null].filter(Boolean).join(" · ") || "—"}</small></span>
                 <button className="edit-button" type="button" onClick={() => edit(entry)}>Edit</button>
                 <button className="edit-button" type="button" onClick={() => void toggleActive(entry)}>{entry.active ? "Deactivate" : "Reactivate"}</button>
               </li>)}

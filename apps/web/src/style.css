@@ -127,6 +127,22 @@ td:last-child, th:last-child { padding-right: 22px; }
 .physical-unit-heading strong, .physical-pane-list span { color: #425b60; font-size: 9px; }
 .physical-unit code, .physical-pane-list code { color: #71858a; font-size: 9px; overflow-wrap: anywhere; }
 .physical-pane-list { padding-left: 12px; }
+.checklist-workflow { margin: 12px 0; padding: 12px; border: 1px solid #dfe9e7; border-radius: 8px; background: #f9fbfb; }
+.checklist-workflow-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.checklist-workflow-heading h4 { margin: 0; color: #355b58; font-size: 12px; }
+.checklist-workflow-heading .eyebrow { margin: 0 0 3px; font-size: 8px; }
+.checklist-order-list, .physical-task-list { display: flex; flex-direction: column; gap: 5px; padding: 0; margin: 8px 0; list-style: none; }
+.checklist-order-list li { display: flex; align-items: center; gap: 8px; padding: 7px; border: 1px solid #e8eded; border-radius: 6px; background: #fff; }
+.checklist-order-number { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: #e8f2ef; color: #42746f; font-size: 10px; font-weight: 700; }
+.checklist-order-label { display: flex; flex: 1; flex-direction: column; gap: 2px; color: #425b60; font-size: 10px; }
+.checklist-order-label small, .checklist-order-controls button { font-size: 9px; }
+.checklist-order-controls { display: flex; gap: 4px; }
+.checklist-workflow .item-edit-actions { margin-top: 8px; }
+.checklist-task-group { flex-basis: 100%; margin-top: 5px; padding-top: 5px; border-top: 1px solid #edf1f0; }
+.checklist-task-group > strong { color: #42746f; font-size: 9px; }
+.physical-task-list { margin: 4px 0 0; }
+.physical-task-list li { display: flex; flex-basis: 100%; flex-direction: column; gap: 2px; color: #425b60; font-size: 9px; }
+.physical-task-list small { color: #71858a; font-size: 8px; }
 .pane-summary-list { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
 .pane-summary-list > div { display: flex; flex-direction: column; gap: 2px; padding-left: 9px; border-left: 2px solid #cfe3de; }
 .pane-summary-list strong { color: #425b60; font-size: 10px; }
