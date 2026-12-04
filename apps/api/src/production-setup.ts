@@ -52,11 +52,15 @@ productionSetupRouter.delete("/departments/:id", async (request, response, next)
   try {
     const department = await prisma.department.findUnique({
       where: { id: request.params.id },
-      include: { _count: { select: { staffAssignments: true, productionSteps: true } } },
+      include: { _count: { select: { staffAssignments: true, productionSteps: true, checklistSteps: true } } },
     });
     if (!department) throw new NotFoundError("Department not found.");
-    if (department._count.staffAssignments > 0 || department._count.productionSteps > 0) {
-      throw new ConflictError("Reassign staff and production steps before deleting this department.");
+    if (
+      department._count.staffAssignments > 0
+      || department._count.productionSteps > 0
+      || department._count.checklistSteps > 0
+    ) {
+      throw new ConflictError("Reassign staff, production steps, and checklist steps before deleting this department.");
     }
 
     await prisma.department.delete({ where: { id: department.id } });

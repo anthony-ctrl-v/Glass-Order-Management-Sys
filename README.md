@@ -14,6 +14,7 @@ Glass-manufacturing orders can require many specifications, production steps, de
 - Order entry with structured glass-unit specifications and measurements
 - Editable glass-product, treatment, interlayer, and spacer catalogs
 - Ordered pane specifications, optional Low-E surface orientation per pane, two treated surfaces per pane, and a distinct lamination or insulating-cavity selection for each pane gap
+- Specification-generated pane and unit production checklists, with order-specific sequence adjustments before production starts
 - Order status and production-stage tracking
 - Scheduling and assignment of production work
 - Searchable order history
@@ -34,7 +35,7 @@ Implementation is being delivered in four milestones. Milestone 1 covers custome
 
 ## Development Status
 
-Milestones 1 (customers and orders), 2 (glass products and specifications), and 3 (Physical Tracking) are merged into `main`. Production Workflow issues #24–#30 are defined. Issue #24 (staff accounts and sign-in) is merged; issue #25 (departments and production steps) is in progress on `feature/issue-25-departments-production-steps`.
+Milestones 1 (customers and orders), 2 (glass products and specifications), and 3 (Physical Tracking) are merged into `main`. Production Workflow issues #24–#30 are defined. Issues #24 (staff accounts and sign-in) and #25 (departments and production steps) are merged; issue #26 (automatically create checklists) is in progress on `feature/issue-26-automatically-create-checklists`.
 
 ## Basic Local Setup
 
@@ -56,7 +57,7 @@ Milestones 1 (customers and orders), 2 (glass products and specifications), and 
 The API runs at <http://localhost:3001>; Vite proxies `/api` requests to it during development.
 Do not commit `.env` files or credentials.
 
-All business APIs require an active staff session; health checks and authentication/session endpoints are public. Administrators can manage orders, customers, and glass catalogs. Administrators and Supervisors can create, disable, and reset non-Administrator staff accounts; only Administrators can create or manage Administrator accounts. Administrators and Supervisors can configure departments, production-step defaults, and the standard order of steps; newly created custom steps are included in future orders. Production Staff can sign in and view records, but cannot make changes. Production checklists, per-order step reordering, scanning, audits, queues, and readiness are being delivered in the remaining milestone issues.
+All business APIs require an active staff session; health checks and authentication/session endpoints are public. Administrators can manage orders, customers, and glass catalogs. Administrators and Supervisors can create, disable, and reset non-Administrator staff accounts; only Administrators can create or manage Administrator accounts. Administrators and Supervisors can configure departments, production-step defaults, and the standard order of steps; newly created custom steps are included in future orders. When an order is released, its pane and unit tasks are generated from its glass specifications and snapshot the then-current step, department, and delay defaults. An order’s workflow may be reordered before production starts, but steps cannot be added or removed; pane work remains before unit assembly and lamination remains before insulation. Paint treatments are explicitly marked in the treatment catalog and generated tasks identify Side A or Side B. Production Staff can sign in and view records, but cannot make changes. Scanning, audits, queues, and readiness are being delivered in the remaining milestone issues.
 Staff can change their own password from the top-right account menu by confirming their current password. Changing it signs out their other active sessions. New staff accounts are created from the Staff directory when needed.
 
 For current project activity and verification notes, see `AGENT-LOG.md`.

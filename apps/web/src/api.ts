@@ -5,8 +5,8 @@ import type {
   GlassUnit,
   GlassUnitInput,
   Order,
+  OrderPhysicalTracking,
   OrderItem,
-  OrderItemPhysicalTracking,
   ProductionStepType,
   StaffAccount,
   StaffRole,
@@ -80,7 +80,9 @@ export const api = {
     request<Customer>(`/customers/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   orders: () => request<Order[]>("/orders"),
   orderPhysicalTracking: (id: string) =>
-    request<OrderItemPhysicalTracking[]>(`/orders/${id}/physical-tracking`),
+    request<OrderPhysicalTracking>(`/orders/${id}/physical-tracking`),
+  reorderOrderChecklist: (id: string, stepIds: string[]) =>
+    request<{ ok: boolean }>(`/orders/${id}/checklist/order`, { method: "PUT", body: JSON.stringify({ stepIds }) }),
   createOrder: (body: unknown) =>
     request<Order>("/orders", { method: "POST", body: JSON.stringify(body) }),
   releaseOrder: (id: string) =>

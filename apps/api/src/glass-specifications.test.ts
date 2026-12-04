@@ -50,6 +50,19 @@ test("rejects Low-E side settings on non-glass catalog entries", () => {
   assert.equal(result.success, false);
 });
 
+test("allows painting classification only for surface-treatment catalog entries", () => {
+  assert.equal(glassCatalogSchema.safeParse({
+    kind: "SURFACE_TREATMENT",
+    name: "Blue Backpaint",
+    isPainting: true,
+  }).success, true);
+  assert.equal(glassCatalogSchema.safeParse({
+    kind: "GLASS_PRODUCT",
+    name: "Clear glass",
+    isPainting: true,
+  }).success, false);
+});
+
 test("requires a Low-E side for every pane using a Low-E glass product", () => {
   const result = glassUnitSchema.safeParse({
     ...monolithic,

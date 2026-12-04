@@ -8,6 +8,7 @@ const glassCatalogFieldsSchema = z.object({
   description: z.string().trim().max(1000).optional().nullable(),
   hasLowESide: z.boolean().default(false),
   facilityWorkRequired: z.boolean().default(false),
+  isPainting: z.boolean().default(false),
   active: z.boolean().default(true),
 });
 
@@ -15,11 +16,17 @@ export const glassCatalogSchema = glassCatalogFieldsSchema.superRefine((entry, c
   if (entry.kind !== CatalogKind.GLASS_PRODUCT && entry.hasLowESide) {
     context.addIssue({ code: "custom", path: ["hasLowESide"], message: "Only glass products can have a Low-E side." });
   }
+  if (entry.kind !== CatalogKind.SURFACE_TREATMENT && entry.isPainting) {
+    context.addIssue({ code: "custom", path: ["isPainting"], message: "Only surface treatments can be marked as painting." });
+  }
 });
 
 export const updateGlassCatalogSchema = glassCatalogFieldsSchema.partial().superRefine((entry, context) => {
   if (entry.kind !== undefined && entry.kind !== CatalogKind.GLASS_PRODUCT && entry.hasLowESide) {
     context.addIssue({ code: "custom", path: ["hasLowESide"], message: "Only glass products can have a Low-E side." });
+  }
+  if (entry.kind !== undefined && entry.kind !== CatalogKind.SURFACE_TREATMENT && entry.isPainting) {
+    context.addIssue({ code: "custom", path: ["isPainting"], message: "Only surface treatments can be marked as painting." });
   }
 });
 

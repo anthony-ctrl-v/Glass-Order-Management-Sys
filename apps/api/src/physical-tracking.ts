@@ -7,9 +7,53 @@ export const physicalUnitTrackingSelect = {
     id: true,
     unitNumber: true,
     identifier: true,
+    checklistTasks: {
+      orderBy: [
+        { checklistStep: { sortOrder: "asc" as const } },
+        { detailSnapshot: "asc" as const },
+      ],
+      select: {
+        id: true,
+        detailSnapshot: true,
+        startedAt: true,
+        checklistStep: {
+          select: {
+            stepCodeSnapshot: true,
+            nameSnapshot: true,
+            departmentNameSnapshot: true,
+            delayTargetWorkdays: true,
+            sortOrder: true,
+          },
+        },
+      },
+    },
     panes: {
       orderBy: { panePosition: "asc" as const },
-      select: { id: true, panePosition: true, identifier: true },
+      select: {
+        id: true,
+        panePosition: true,
+        identifier: true,
+        checklistTasks: {
+          orderBy: [
+            { checklistStep: { sortOrder: "asc" as const } },
+            { detailSnapshot: "asc" as const },
+          ],
+          select: {
+            id: true,
+            detailSnapshot: true,
+            startedAt: true,
+            checklistStep: {
+              select: {
+                stepCodeSnapshot: true,
+                nameSnapshot: true,
+                departmentNameSnapshot: true,
+                delayTargetWorkdays: true,
+                sortOrder: true,
+              },
+            },
+          },
+        },
+      },
     },
   },
 } satisfies Prisma.PhysicalGlassUnitFindManyArgs;

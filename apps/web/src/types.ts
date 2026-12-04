@@ -7,6 +7,30 @@ export type Address = {
   country: string;
 };
 
+export type OrderChecklistStep = {
+  id: string;
+  stepCodeSnapshot: string;
+  nameSnapshot: string;
+  scopeSnapshot: "PANE" | "UNIT";
+  departmentNameSnapshot: string;
+  delayTargetWorkdays: number;
+  sortOrder: number;
+  taskCount: number;
+};
+
+export type ProductionChecklistTask = {
+  id: string;
+  detailSnapshot: string | null;
+  startedAt: string | null;
+  checklistStep: Pick<OrderChecklistStep, "stepCodeSnapshot" | "nameSnapshot" | "departmentNameSnapshot" | "delayTargetWorkdays" | "sortOrder">;
+};
+
+export type OrderPhysicalTracking = {
+  items: OrderItemPhysicalTracking[];
+  checklistSteps: OrderChecklistStep[];
+  canReorderChecklist: boolean;
+};
+
 export type Contact = {
   name: string;
   phone: string | null;
@@ -49,12 +73,14 @@ export type PhysicalPaneTracking = {
   id: string;
   panePosition: number;
   identifier: string;
+  checklistTasks: ProductionChecklistTask[];
 };
 
 export type PhysicalUnitTracking = {
   id: string;
   unitNumber: number;
   identifier: string;
+  checklistTasks: ProductionChecklistTask[];
   panes: PhysicalPaneTracking[];
 };
 
@@ -81,6 +107,7 @@ export type GlassCatalogEntry = {
   description: string | null;
   hasLowESide: boolean;
   facilityWorkRequired: boolean;
+  isPainting: boolean;
   active: boolean;
 };
 

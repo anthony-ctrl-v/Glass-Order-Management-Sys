@@ -6,6 +6,7 @@ import {
   changePasswordSchema,
   createDepartmentSchema,
   createProductionStepSchema,
+  reorderChecklistSchema,
   resetStaffPasswordSchema,
   staffLoginSchema,
   updateDepartmentSchema,
@@ -181,6 +182,12 @@ test("validates unique staff department assignments", () => {
   assert.equal(updateStaffDepartmentsSchema.safeParse({ departmentIds: [] }).success, true);
   assert.equal(updateStaffDepartmentsSchema.safeParse({ departmentIds: ["dept-1", "dept-2"] }).success, true);
   assert.equal(updateStaffDepartmentsSchema.safeParse({ departmentIds: ["dept-1", "dept-1"] }).success, false);
+});
+
+test("requires a unique non-empty sequence when reordering checklist steps", () => {
+  assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1", "step-2"] }).success, true);
+  assert.equal(reorderChecklistSchema.safeParse({ stepIds: [] }).success, false);
+  assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1", "step-1"] }).success, false);
 });
 
 test("normalizes usernames at login without trimming or changing the password", () => {

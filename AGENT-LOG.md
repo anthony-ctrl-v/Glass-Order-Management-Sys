@@ -268,13 +268,31 @@ This file records agent-assisted work and the related user verification for this
 - Work completed: Added Department, multi-department Staff assignments, and eight initial standard ProductionStepType records. The migrations seed Cutting, Tempering/Heatstrength, Edge Work, Drilling for Holes, Sandblast, Painting, Lamination, and Insulation, with each initial step targeting one working day. Administrators and Supervisors can create, rename, and delete unused departments, update step names/default departments/delay targets, assign staff to multiple departments, and create custom step types with a selected position in the standard sequence. Custom steps are included in future orders. Added role-protected APIs, validation, staff-directory assignment controls, and the Production setup view/navigation.
 - Scope decisions: Initial step codes remain stable; custom steps receive generated stable codes and a sortable position. New custom steps are part of the standard workflow for all future orders, not optional per order. The order-specific workflow edit planned for issue #26 allows reordering generated steps before production starts; per-order add/remove is not planned. Scanning, audits, queues, and readiness remain later issues.
 - Tests or checks run: API suite (35 tests) and API/web production builds passed. Migrations `20261129114007_departments_production_setup` and `20261204001645_add_custom_production_steps` were applied locally; Prisma reported the schema up to date. Database queries confirmed eight initial steps in the standard order and no leftover verification data. Live API integration checks covered department CRUD, staff assignment, step updates, reference guards, custom-step creation and insertion at the start/after another step, maintained contiguous order, and Production Staff role denial. Temporary accounts and custom steps were removed and initial step ordering restored. `git diff --check` passed.
-- User verification: Pending.
+- User verification: The user merged PR #32, confirming acceptance of issue #25.
 - Follow-up:
-  - Review the Production setup and staff-assignment screens in the browser.
-  - Commit, push, and open a PR when requested.
+  - Issue #25 is complete; continue with issue #26 for checklist generation.
 - Related Work:
   - Issue: #25 — Departments and production steps (Production Workflow milestone)
   - Branch: `feature/issue-25-departments-production-steps`
   - Migration: `20261129114007_departments_production_setup`
+  - Commit or tag: `d6ae35c`
+  - Pull request: #32 (merged)
+
+## Issue #023 — Automatically Create Checklists (GitHub #26)
+
+- Date: 2026-12-03; updated 2026-12-03
+- Agent: GitHub Copilot
+- Work completed: Added atomic generation of pane-level and unit-level production checklist tasks during order release. Generated order steps snapshot the configured step code/name, pane or unit scope, department name/reference, delay target, and sequence so later production-setup changes do not rewrite existing orders. Pane work covers cutting, selected heat treatment, drilling, facility-required non-paint treatments, each selected edge operation, and explicitly flagged painting treatments; paint task details identify the treatment name and Side A/Side B. Each physical unit gets one Lamination and/or Insulation task when applicable, with all associated gap numbers in the task details. Custom steps apply to all future orders and inherit pane/unit scope from their position in the standard sequence. Added order-level sequence editing before production starts, without add/remove capability, while preserving pane-before-unit and lamination-before-insulation dependencies. Displayed generated workflows and pane/unit tasks in order details. Added an explicit administrator-only Edit workflow mode; reordering controls and Save appear only after editing begins and changes are made, with Cancel to discard.
+- Tests or checks run: API build and 44 API tests passed; web production build passed, including after the edit-mode follow-up; Prisma schema validation and all nine local migrations passed. A live local API/database check verified release generation for a laminated-insulated order, pane/unit task targeting, side-specific paint labels, unchanged order snapshots after editing the global Cutting default, valid order-specific reordering, rejection of add/remove and dependency-breaking sequences, and locking after a task is marked started. Temporary account, customer, catalogs, order, and tasks were removed, and the default step was restored. `git diff --check` passed.
+- User decisions: The user chose an explicit paint-treatment flag so painting tasks can be distinguished without name matching, and confirmed that paint task details should identify the selected surface. The user also chose to preserve pane-before-unit and lamination-before-insulation dependencies during order-specific reordering.
+- User verification: Pending.
+- Follow-up:
+  - Review generated checklist display, painting-side details, and pre-production reordering in the browser.
+  - Issue #27 should set a task’s `startedAt` when its first production scan is recorded so checklist reordering locks at production start.
+  - Commit, push, and open a PR when requested.
+- Related Work:
+  - Issue: #26 — Automatically create checklists (Production Workflow milestone)
+  - Branch: `feature/issue-26-automatically-create-checklists`
+  - Migration: `20261204004407_automatically_create_checklists`
   - Commit or tag: None
   - Pull request: None

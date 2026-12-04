@@ -3,6 +3,8 @@ import { Router } from "express";
 import { requireRoles } from "./auth.js";
 import { prisma } from "./db.js";
 import { ConflictError, NotFoundError } from "./errors.js";
+import { buildChecklistForOrder } from "./checklist-generation.js";
+import { assertChecklistCanBeReordered } from "./checklist-ordering.js";
 import { glassUnitInclude, saveGlassUnitForOrderItem } from "./glass-specifications.js";
 import { lockOrder } from "./order-lock.js";
 import {
@@ -12,7 +14,12 @@ import {
   physicalUnitTrackingSelect,
 } from "./physical-tracking.js";
 import { serializeOrder } from "./serializers.js";
-import { createOrderSchema, updateOrderItemSchema, updateOrderSchema } from "./validation.js";
+import {
+  createOrderSchema,
+  reorderChecklistSchema,
+  updateOrderItemSchema,
+  updateOrderSchema,
+} from "./validation.js";
 
 export const ordersRouter = Router();
 
@@ -46,6 +53,8 @@ ordersRouter.get("/:id/physical-tracking", async (request, response, next) => {
     const order = await prisma.order.findUnique({
       where: { id: request.params.id },
       select: {
+        status: true,
+        releasedAt: true,
         items: {
           orderBy: { lineNumber: "asc" },
           select: {
@@ -55,10 +64,83 @@ ordersRouter.get("/:id/physical-tracking", async (request, response, next) => {
             physicalUnits: physicalUnitTrackingSelect,
           },
         },
+        checklistSteps: {
+          orderBy: { sortOrder: "asc" },
+          select: {
+            id: true,
+            stepCodeSnapshot: true,
+            nameSnapshot: true,
+            scopeSnapshot: true,
+            departmentNameSnapshot: true,
+            delayTargetWorkdays: true,
+            sortOrder: true,
+            _count: { select: { tasks: true } },
+          },
+        },
       },
     });
     if (!order) throw new NotFoundError("Order not found.");
-    response.json(order.items);
+    const startedTask = await prisma.productionChecklistTask.findFirst({
+      where: {
+        startedAt: { not: null },
+        checklistStep: { orderId: request.params.id },
+      },
+      select: { id: true },
+    });
+    response.json({
+      items: order.items,
+      checklistSteps: order.checklistSteps.map(({ _count, ...step }) => ({
+        ...step,
+        taskCount: _count.tasks,
+      })),
+      canReorderChecklist: Boolean(order.releasedAt)
+        && order.status !== "CANCELLED"
+        && order.checklistSteps.length > 0
+        && !startedTask,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+ordersRouter.put("/:id/checklist/order", async (request, response, next) => {
+  try {
+    const { stepIds } = reorderChecklistSchema.parse(request.body);
+    await prisma.$transaction(async (transaction) => {
+      const order = await lockOrder(transaction, request.params.id);
+      if (!order) throw new NotFoundError("Order not found.");
+      const checklistSteps = await transaction.orderChecklistStep.findMany({
+        where: { orderId: order.id },
+        select: { id: true, sortOrder: true, stepCodeSnapshot: true, scopeSnapshot: true },
+        orderBy: { sortOrder: "asc" },
+      });
+      const startedTask = await transaction.productionChecklistTask.findFirst({
+        where: {
+          startedAt: { not: null },
+          checklistStep: { orderId: order.id },
+        },
+        select: { id: true },
+      });
+      assertChecklistCanBeReordered({
+        status: order.status,
+        releasedAt: order.releasedAt,
+        hasStarted: Boolean(startedTask),
+        currentSteps: checklistSteps,
+        requestedStepIds: stepIds,
+      });
+
+      await transaction.orderChecklistStep.updateMany({
+        where: { orderId: order.id },
+        data: { sortOrder: { increment: checklistSteps.length } },
+      });
+      for (const [index, id] of stepIds.entries()) {
+        await transaction.orderChecklistStep.update({
+          where: { id },
+          data: { sortOrder: index + 1 },
+        });
+      }
+    });
+    response.json({ ok: true });
   } catch (error) {
     next(error);
   }
@@ -152,6 +234,10 @@ ordersRouter.post("/:id/release", async (request, response, next) => {
       if (!orderToRelease) throw new NotFoundError("Order not found.");
 
       const unitSeeds = buildPhysicalUnitSeeds(orderToRelease.orderNumber, orderToRelease.items);
+      const productionSteps = await transaction.productionStepType.findMany({
+        include: { defaultDepartment: true },
+        orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
+      });
       await transaction.order.update({
         where: { id: orderToRelease.id },
         data: { releasedAt: new Date() },
@@ -173,7 +259,36 @@ ordersRouter.post("/:id/release", async (request, response, next) => {
           ...pane,
         }));
       });
-      await transaction.physicalPane.createMany({ data: paneRecords });
+      const createdPanes = await transaction.physicalPane.createManyAndReturn({
+        data: paneRecords,
+        select: {
+          id: true,
+          physicalUnitId: true,
+          paneSpecificationId: true,
+          panePosition: true,
+        },
+      });
+      const checklist = buildChecklistForOrder(
+        productionSteps,
+        orderToRelease.items,
+        createdUnits.map((unit) => ({
+          ...unit,
+          panes: createdPanes.filter((pane) => pane.physicalUnitId === unit.id),
+        })),
+      );
+      const checklistSteps = await transaction.orderChecklistStep.createManyAndReturn({
+        data: checklist.steps.map((step) => ({ ...step, orderId: orderToRelease.id })),
+        select: { id: true, productionStepTypeId: true },
+      });
+      const stepIdByTypeId = new Map(checklistSteps.map((step) => [step.productionStepTypeId, step.id]));
+      await transaction.productionChecklistTask.createMany({
+        data: checklist.tasks.map((task) => {
+          const orderChecklistStepId = stepIdByTypeId.get(task.productionStepTypeId);
+          if (!orderChecklistStepId) throw new Error("A generated task does not have an order checklist step.");
+          const { productionStepTypeId: _productionStepTypeId, ...taskData } = task;
+          return { ...taskData, orderChecklistStepId };
+        }),
+      });
 
       return transaction.order.findUniqueOrThrow({
         where: { id: orderToRelease.id },
