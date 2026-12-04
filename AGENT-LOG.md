@@ -260,3 +260,21 @@ This file records agent-assisted work and the related user verification for this
   - Migration: `20261129063110_staff_accounts`
   - Commit or tag: None
   - Pull request: None
+
+## Issue #022 — Departments and Production Steps (GitHub #25)
+
+- Date: 2026-11-29; updated 2026-12-03
+- Agent: GitHub Copilot
+- Work completed: Added Department, multi-department Staff assignments, and eight initial standard ProductionStepType records. The migrations seed Cutting, Tempering/Heatstrength, Edge Work, Drilling for Holes, Sandblast, Painting, Lamination, and Insulation, with each initial step targeting one working day. Administrators and Supervisors can create, rename, and delete unused departments, update step names/default departments/delay targets, assign staff to multiple departments, and create custom step types with a selected position in the standard sequence. Custom steps are included in future orders. Added role-protected APIs, validation, staff-directory assignment controls, and the Production setup view/navigation.
+- Scope decisions: Initial step codes remain stable; custom steps receive generated stable codes and a sortable position. New custom steps are part of the standard workflow for all future orders, not optional per order. The order-specific workflow edit planned for issue #26 allows reordering generated steps before production starts; per-order add/remove is not planned. Scanning, audits, queues, and readiness remain later issues.
+- Tests or checks run: API suite (35 tests) and API/web production builds passed. Migrations `20261129114007_departments_production_setup` and `20261204001645_add_custom_production_steps` were applied locally; Prisma reported the schema up to date. Database queries confirmed eight initial steps in the standard order and no leftover verification data. Live API integration checks covered department CRUD, staff assignment, step updates, reference guards, custom-step creation and insertion at the start/after another step, maintained contiguous order, and Production Staff role denial. Temporary accounts and custom steps were removed and initial step ordering restored. `git diff --check` passed.
+- User verification: Pending.
+- Follow-up:
+  - Review the Production setup and staff-assignment screens in the browser.
+  - Commit, push, and open a PR when requested.
+- Related Work:
+  - Issue: #25 — Departments and production steps (Production Workflow milestone)
+  - Branch: `feature/issue-25-departments-production-steps`
+  - Migration: `20261129114007_departments_production_setup`
+  - Commit or tag: None
+  - Pull request: None

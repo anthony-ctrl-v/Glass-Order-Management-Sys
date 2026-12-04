@@ -1,11 +1,13 @@
 import type {
   Customer,
+  Department,
   GlassCatalogEntry,
   GlassUnit,
   GlassUnitInput,
   Order,
   OrderItem,
   OrderItemPhysicalTracking,
+  ProductionStepType,
   StaffAccount,
   StaffRole,
   StaffUser,
@@ -55,8 +57,22 @@ export const api = {
     request<StaffAccount>("/staff", { method: "POST", body: JSON.stringify(body) }),
   updateStaffStatus: (id: string, active: boolean) =>
     request<StaffAccount>(`/staff/${id}`, { method: "PATCH", body: JSON.stringify({ active }) }),
+  updateStaffDepartments: (id: string, departmentIds: string[]) =>
+    request<StaffAccount>(`/staff/${id}/departments`, { method: "PUT", body: JSON.stringify({ departmentIds }) }),
   resetStaffPassword: (id: string, password: string) =>
     request<{ ok: boolean }>(`/staff/${id}/reset-password`, { method: "POST", body: JSON.stringify({ password }) }),
+  productionDepartments: () => request<Department[]>("/production-setup/departments"),
+  createProductionDepartment: (name: string) =>
+    request<Department>("/production-setup/departments", { method: "POST", body: JSON.stringify({ name }) }),
+  updateProductionDepartment: (id: string, name: string) =>
+    request<Department>(`/production-setup/departments/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  deleteProductionDepartment: (id: string) =>
+    request<{ ok: boolean }>(`/production-setup/departments/${id}`, { method: "DELETE" }),
+  productionSteps: () => request<ProductionStepType[]>("/production-setup/steps"),
+  createProductionStep: (body: { name: string; defaultDepartmentId: string; delayTargetWorkdays: number; afterStepId: string | null }) =>
+    request<ProductionStepType>("/production-setup/steps", { method: "POST", body: JSON.stringify(body) }),
+  updateProductionStep: (id: string, body: { name: string; defaultDepartmentId: string; delayTargetWorkdays: number }) =>
+    request<ProductionStepType>(`/production-setup/steps/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   customers: () => request<Customer[]>("/customers"),
   createCustomer: (body: unknown) =>
     request<Customer>("/customers", { method: "POST", body: JSON.stringify(body) }),

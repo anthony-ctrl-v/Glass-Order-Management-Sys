@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
-import type { StaffAccount, StaffRole, StaffUser } from "./types";
+import type { Department, StaffAccount, StaffRole, StaffUser } from "./types";
 
 type Props = {
   currentUser: StaffUser;
@@ -14,6 +14,7 @@ const roleLabels: Record<StaffRole, string> = {
 
 export function StaffManager({ currentUser }: Props) {
   const [accounts, setAccounts] = useState<StaffAccount[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -21,6 +22,8 @@ export function StaffManager({ currentUser }: Props) {
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [resettingId, setResettingId] = useState<string | null>(null);
   const [resetPassword, setResetPassword] = useState("");
+  const [departmentEditorId, setDepartmentEditorId] = useState<string | null>(null);
+  const [selectedDepartmentIds, setSelectedDepartmentIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -29,7 +32,9 @@ export function StaffManager({ currentUser }: Props) {
   async function refreshAccounts() {
     setError("");
     try {
-      setAccounts(await api.staff());
+      const [staffRows, departmentRows] = await Promise.all([api.staff(), api.productionDepartments()]);
+      setAccounts(staffRows);
+      setDepartments(departmentRows);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load staff accounts.");
     } finally {
@@ -100,6 +105,32 @@ export function StaffManager({ currentUser }: Props) {
     }
   }
 
+  function editDepartments(account: StaffAccount) {
+    setDepartmentEditorId(account.id);
+    setSelectedDepartmentIds(account.departments.map((department) => department.id));
+    setResettingId(null);
+    setError("");
+    setNotice("");
+  }
+
+  async function submitDepartmentAssignments(event: FormEvent<HTMLFormElement>, account: StaffAccount) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await api.updateStaffDepartments(account.id, selectedDepartmentIds);
+      setDepartmentEditorId(null);
+      setSelectedDepartmentIds([]);
+      await refreshAccounts();
+      setNotice(`${account.displayName}'s departments were updated.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update department assignments.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const availableRoles: StaffRole[] = currentUser.role === "ADMINISTRATOR"
     ? ["ADMINISTRATOR", "SUPERVISOR", "PRODUCTION_STAFF"]
     : ["SUPERVISOR", "PRODUCTION_STAFF"];
@@ -150,6 +181,12 @@ export function StaffManager({ currentUser }: Props) {
                 <span className="customer-info"><strong>{account.displayName}</strong><small>@{account.username} · {roleLabels[account.role]}</small></span>
                 <span className={`catalog-status ${account.active ? "active" : ""}`}>{account.active ? "Active" : "Disabled"}</span>
               </div>
+              <div className="staff-department-summary">
+                <span className="muted">{account.departments.length ? account.departments.map((department) => department.name).join(" · ") : "No departments assigned"}</span>
+                {(currentUser.role === "ADMINISTRATOR" || account.role !== "ADMINISTRATOR") && <button className="edit-button" type="button" aria-expanded={departmentEditorId === account.id} onClick={() => departmentEditorId === account.id ? setDepartmentEditorId(null) : editDepartments(account)}>
+                  {departmentEditorId === account.id ? "Cancel" : "Assign departments"}
+                </button>}
+              </div>
               <div className="staff-account-actions">
                 {!canManageAccount ? <span className="muted">Administrator account</span> : <>
                   <button className="edit-button" type="button" disabled={account.id === currentUser.id} onClick={() => void toggleActive(account)}>{account.active ? "Disable account" : "Reactivate"}</button>
@@ -159,6 +196,22 @@ export function StaffManager({ currentUser }: Props) {
               {resettingId === account.id && canManageAccount && <form className="staff-reset-form form-stack" onSubmit={(event) => void submitPasswordReset(event, account)}>
                 <label>New password<input required maxLength={128} type="password" autoComplete="new-password" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} /></label>
                 <button className="secondary-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Set new password"}</button>
+              </form>}
+              {departmentEditorId === account.id && canManageAccount && <form className="staff-department-form" onSubmit={(event) => void submitDepartmentAssignments(event, account)}>
+                <fieldset className="department-options">
+                  <legend>Assign departments</legend>
+                  {departments.map((department) => <label className="checkbox-label" key={department.id}>
+                    <input
+                      type="checkbox"
+                      checked={selectedDepartmentIds.includes(department.id)}
+                      onChange={(event) => setSelectedDepartmentIds((selected) => event.target.checked
+                        ? [...selected, department.id]
+                        : selected.filter((id) => id !== department.id))}
+                    />
+                    {department.name}
+                  </label>)}
+                </fieldset>
+                <button className="edit-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save departments"}</button>
               </form>}
             </li>;
           })}</ul>

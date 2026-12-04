@@ -4,9 +4,14 @@ import {
   createOrderSchema,
   createStaffSchema,
   changePasswordSchema,
+  createDepartmentSchema,
+  createProductionStepSchema,
   resetStaffPasswordSchema,
   staffLoginSchema,
+  updateDepartmentSchema,
   updateOrderItemSchema,
+  updateProductionStepSchema,
+  updateStaffDepartmentsSchema,
 } from "./validation.js";
 
 const validOrder = {
@@ -136,6 +141,46 @@ test("validates the current and new passwords for self-service changes", () => {
   ]) {
     assert.equal(changePasswordSchema.safeParse(input).success, false);
   }
+});
+
+test("validates department names and production step defaults", () => {
+  assert.deepEqual(createDepartmentSchema.parse({ name: "  Tempering  " }), { name: "Tempering" });
+  assert.equal(updateDepartmentSchema.safeParse({ name: " " }).success, false);
+  assert.equal(updateDepartmentSchema.safeParse({}).success, false);
+  assert.equal(updateProductionStepSchema.safeParse({ delayTargetWorkdays: 1 }).success, true);
+  assert.deepEqual(createProductionStepSchema.parse({
+    name: "  Inspection  ",
+    defaultDepartmentId: "dept-inspection",
+    delayTargetWorkdays: 2,
+    afterStepId: null,
+  }), {
+    name: "Inspection",
+    defaultDepartmentId: "dept-inspection",
+    delayTargetWorkdays: 2,
+    afterStepId: null,
+  });
+  assert.equal(createProductionStepSchema.safeParse({
+    name: "Inspection",
+    defaultDepartmentId: "dept-inspection",
+    delayTargetWorkdays: 2,
+    afterStepId: "",
+  }).success, false);
+
+  for (const delayTargetWorkdays of [0, 1.5, 366]) {
+    assert.equal(updateProductionStepSchema.safeParse({ delayTargetWorkdays }).success, false);
+    assert.equal(createProductionStepSchema.safeParse({
+      name: "Inspection",
+      defaultDepartmentId: "dept-inspection",
+      delayTargetWorkdays,
+      afterStepId: null,
+    }).success, false);
+  }
+});
+
+test("validates unique staff department assignments", () => {
+  assert.equal(updateStaffDepartmentsSchema.safeParse({ departmentIds: [] }).success, true);
+  assert.equal(updateStaffDepartmentsSchema.safeParse({ departmentIds: ["dept-1", "dept-2"] }).success, true);
+  assert.equal(updateStaffDepartmentsSchema.safeParse({ departmentIds: ["dept-1", "dept-1"] }).success, false);
 });
 
 test("normalizes usernames at login without trimming or changing the password", () => {

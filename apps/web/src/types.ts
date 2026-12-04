@@ -190,4 +190,20 @@ export type StaffUser = {
 
 export type StaffAccount = StaffUser & {
   createdAt: string;
+  departments: Department[];
+};
+
+export type Department = {
+  id: string;
+  name: string;
+};
+
+export type ProductionStepType = {
+  id: string;
+  code: string;
+  name: string;
+  defaultDepartmentId: string;
+  sortOrder: number;
+  delayTargetWorkdays: number;
+  defaultDepartment: Department;
 };

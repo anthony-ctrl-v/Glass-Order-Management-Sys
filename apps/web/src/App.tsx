@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "
 import { api } from "./api";
 import { GlassCatalogManager } from "./GlassCatalogManager";
 import { GlassUnitEditor } from "./GlassUnitEditor";
+import { ProductionSetup } from "./ProductionSetup";
 import { StaffLogin } from "./StaffLogin";
 import { StaffManager } from "./StaffManager";
 import { formatInches } from "./format-inches";
@@ -276,7 +277,7 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [physicalTrackingByOrder, setPhysicalTrackingByOrder] = useState<Record<string, OrderItemPhysicalTracking[]>>({});
   const [glassCatalogs, setGlassCatalogs] = useState<GlassCatalogEntry[]>([]);
-  const [activeView, setActiveView] = useState<"orders" | "catalogs" | "staff">("orders");
+  const [activeView, setActiveView] = useState<"orders" | "catalogs" | "staff" | "productionSetup">("orders");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [editingSpecItemId, setEditingSpecItemId] = useState<string | null>(null);
   const [editingOrderItem, setEditingOrderItem] = useState<OrderItemEditDraft | null>(null);
@@ -610,6 +611,7 @@ export default function App() {
           <button type="button" className={activeView === "orders" ? "active" : ""} onClick={() => setActiveView("orders")}>Orders</button>
           {isAdministrator && <button type="button" className={activeView === "catalogs" ? "active" : ""} onClick={() => setActiveView("catalogs")}>Glass catalogs</button>}
           {canManageStaff && <button type="button" className={activeView === "staff" ? "active" : ""} onClick={() => setActiveView("staff")}>Staff</button>}
+          {canManageStaff && <button type="button" className={activeView === "productionSetup" ? "active" : ""} onClick={() => setActiveView("productionSetup")}>Production setup</button>}
         </nav>
         <StaffAccountMenu
           currentUser={currentStaff}
@@ -624,13 +626,15 @@ export default function App() {
       <main className="page">
         <section className="intro">
           <div>
-            <p className="eyebrow">WORKSPACE / {activeView === "orders" ? "ORDERS" : activeView === "catalogs" ? "GLASS CATALOGS" : "STAFF ACCOUNTS"}</p>
-            <h1>{activeView === "orders" ? "Orders, with the glass details." : activeView === "catalogs" ? "Manage glass reference data." : "Manage staff access."}</h1>
+            <p className="eyebrow">WORKSPACE / {activeView === "orders" ? "ORDERS" : activeView === "catalogs" ? "GLASS CATALOGS" : activeView === "staff" ? "STAFF ACCOUNTS" : "PRODUCTION SETUP"}</p>
+            <h1>{activeView === "orders" ? "Orders, with the glass details." : activeView === "catalogs" ? "Manage glass reference data." : activeView === "staff" ? "Manage staff access." : "Configure production workflow."}</h1>
             <p className="intro-copy">{activeView === "orders"
               ? isAdministrator ? "Review orders and manage customer, pricing, and glass-specification details." : "Review orders and their physical tracking details. Order changes are restricted to Administrators."
-              : activeView === "catalogs" ? "Maintain the product and process catalogs used by glass-unit specifications." : "Create staff logins, disable accounts, and reset passwords. Existing passwords are never displayed."}</p>
+              : activeView === "catalogs" ? "Maintain the product and process catalogs used by glass-unit specifications."
+                : activeView === "staff" ? "Create staff logins, assign departments, disable accounts, and reset passwords. Existing passwords are never displayed."
+                  : "Set up departments and production steps with default work areas and delay targets."}</p>
           </div>
-          {activeView !== "staff" && <div className="intro-stat"><strong>{activeView === "orders" ? orders.length : glassCatalogs.length}</strong><span>{activeView === "orders" ? "orders on file" : "catalog entries"}</span></div>}
+          {(activeView === "orders" || activeView === "catalogs") && <div className="intro-stat"><strong>{activeView === "orders" ? orders.length : glassCatalogs.length}</strong><span>{activeView === "orders" ? "orders on file" : "catalog entries"}</span></div>}
         </section>
 
         {error && <div className="alert error" role="alert">{error}</div>}
@@ -638,6 +642,8 @@ export default function App() {
         {loading ? <div className="loading">Loading customer and order records…</div> : (
           activeView === "staff" ? (
             <StaffManager currentUser={currentStaff} />
+          ) : activeView === "productionSetup" ? (
+            <ProductionSetup />
           ) : activeView === "catalogs" ? (
             <GlassCatalogManager entries={glassCatalogs} onChanged={() => void refresh()} />
           ) : <div className="workspace-grid">

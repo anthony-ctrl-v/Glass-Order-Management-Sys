@@ -104,3 +104,33 @@ export const updateStaffStatusSchema = z.object({
 export const resetStaffPasswordSchema = z.object({
   password: passwordSchema,
 });
+
+export const departmentNameSchema = z.string().trim().min(1).max(120);
+
+export const createDepartmentSchema = z.object({
+  name: departmentNameSchema,
+});
+
+export const updateDepartmentSchema = z.object({
+  name: departmentNameSchema.optional(),
+}).refine((value) => Object.keys(value).length > 0, "Provide a department name.");
+
+export const updateProductionStepSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  defaultDepartmentId: z.string().min(1).optional(),
+  delayTargetWorkdays: z.number().int().min(1).max(365).optional(),
+}).refine((value) => Object.keys(value).length > 0, "Provide a step name, department, or delay target.");
+
+export const createProductionStepSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  defaultDepartmentId: z.string().min(1),
+  delayTargetWorkdays: z.number().int().min(1).max(365),
+  afterStepId: z.string().min(1).nullable(),
+});
+
+export const updateStaffDepartmentsSchema = z.object({
+  departmentIds: z.array(z.string().min(1)).max(100),
+}).refine(
+  ({ departmentIds }) => new Set(departmentIds).size === departmentIds.length,
+  "Department selections must be unique.",
+);
