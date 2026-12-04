@@ -44,6 +44,22 @@ enum ChecklistStepScope {
   UNIT
 }
 
+enum ProductionTaskStatus {
+  PENDING
+  RECEIVED
+  STAGED
+  IN_PROGRESS
+  READY
+}
+
+enum ProductionScanAction {
+  RECEIVED
+  STAGED
+  IN_PROGRESS
+  READY
+  STAGED_FOR_NEXT_DEPARTMENT
+}
+
 enum StaffRole {
   ADMINISTRATOR
   SUPERVISOR
@@ -296,16 +312,17 @@ model InsulatingCavity {
 }
 
 model Staff {
-  id                    String            @id @default(cuid())
-  username              String            @unique
+  id                    String                @id @default(cuid())
+  username              String                @unique
   displayName           String
   passwordHash          String
-  role                  StaffRole         @default(PRODUCTION_STAFF)
-  active                Boolean           @default(true)
+  role                  StaffRole             @default(PRODUCTION_STAFF)
+  active                Boolean               @default(true)
   sessions              StaffSession[]
   departmentAssignments StaffDepartment[]
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
+  scanEvents            ProductionScanEvent[]
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
 }
 
 model StaffSession {
@@ -376,18 +393,35 @@ model OrderChecklistStep {
 }
 
 model ProductionChecklistTask {
-  id                   String             @id @default(cuid())
+  id                   String                @id @default(cuid())
   orderChecklistStepId String
   physicalPaneId       String?
   physicalUnitId       String?
   detailSnapshot       String?
   startedAt            DateTime?
-  checklistStep        OrderChecklistStep @relation(fields: [orderChecklistStepId], references: [id], onDelete: Cascade)
-  physicalPane         PhysicalPane?      @relation(fields: [physicalPaneId], references: [id], onDelete: Cascade)
-  physicalUnit         PhysicalGlassUnit? @relation(fields: [physicalUnitId], references: [id], onDelete: Cascade)
-  createdAt            DateTime           @default(now())
+  status               ProductionTaskStatus  @default(PENDING)
+  checklistStep        OrderChecklistStep    @relation(fields: [orderChecklistStepId], references: [id], onDelete: Cascade)
+  physicalPane         PhysicalPane?         @relation(fields: [physicalPaneId], references: [id], onDelete: Cascade)
+  physicalUnit         PhysicalGlassUnit?    @relation(fields: [physicalUnitId], references: [id], onDelete: Cascade)
+  scanEvents           ProductionScanEvent[]
+  createdAt            DateTime              @default(now())
 
   @@index([orderChecklistStepId])
   @@index([physicalPaneId])
   @@index([physicalUnitId])
+}
+
+model ProductionScanEvent {
+  id                String                  @id @default(cuid())
+  taskId            String
+  staffId           String
+  action            ProductionScanAction
+  scannedIdentifier String
+  staffNameSnapshot String
+  createdAt         DateTime                @default(now())
+  task              ProductionChecklistTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  staff             Staff                   @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt])
+  @@index([staffId, createdAt])
 }

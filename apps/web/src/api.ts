@@ -7,6 +7,9 @@ import type {
   Order,
   OrderPhysicalTracking,
   OrderItem,
+  ProductionScanAction,
+  ProductionScanLookup,
+  ProductionTaskScanEvent,
   ProductionStepType,
   StaffAccount,
   StaffRole,
@@ -83,6 +86,10 @@ export const api = {
     request<OrderPhysicalTracking>(`/orders/${id}/physical-tracking`),
   reorderOrderChecklist: (id: string, stepIds: string[]) =>
     request<{ ok: boolean }>(`/orders/${id}/checklist/order`, { method: "PUT", body: JSON.stringify({ stepIds }) }),
+  lookupProductionScan: (identifier: string) =>
+    request<ProductionScanLookup>(`/production-scans/lookup?identifier=${encodeURIComponent(identifier)}`),
+  recordProductionScan: (body: { identifier: string; taskId: string; action: ProductionScanAction }) =>
+    request<{ orderId: string; event: ProductionTaskScanEvent }>("/production-scans", { method: "POST", body: JSON.stringify(body) }),
   createOrder: (body: unknown) =>
     request<Order>("/orders", { method: "POST", body: JSON.stringify(body) }),
   releaseOrder: (id: string) =>
