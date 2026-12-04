@@ -287,15 +287,16 @@ model InsulatingCavity {
 }
 
 model Staff {
-  id           String        @id @default(cuid())
-  username     String        @unique
-  displayName  String
-  passwordHash String
-  role         StaffRole     @default(PRODUCTION_STAFF)
-  active       Boolean       @default(true)
-  sessions     StaffSession[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id                    String            @id @default(cuid())
+  username              String            @unique
+  displayName           String
+  passwordHash          String
+  role                  StaffRole         @default(PRODUCTION_STAFF)
+  active                Boolean           @default(true)
+  sessions              StaffSession[]
+  departmentAssignments StaffDepartment[]
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
 }
 
 model StaffSession {
@@ -308,4 +309,36 @@ model StaffSession {
 
   @@index([staffId, expiresAt])
   @@index([expiresAt])
+}
+
+model Department {
+  id               String               @id @default(cuid())
+  name             String               @unique
+  staffAssignments StaffDepartment[]
+  productionSteps  ProductionStepType[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+}
+
+model StaffDepartment {
+  staffId      String
+  departmentId String
+  staff        Staff      @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  createdAt    DateTime   @default(now())
+
+  @@id([staffId, departmentId])
+  @@index([departmentId])
+}
+
+model ProductionStepType {
+  id                  String     @id @default(cuid())
+  code                String     @unique
+  name                String     @unique
+  defaultDepartmentId String
+  sortOrder           Int        @default(0)
+  delayTargetWorkdays Int        @default(1)
+  defaultDepartment   Department @relation(fields: [defaultDepartmentId], references: [id], onDelete: Restrict)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
 }

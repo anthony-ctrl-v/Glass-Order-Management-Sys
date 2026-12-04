@@ -199,6 +199,40 @@ footer span { padding: 0 5px; color: #bbc5c7; }
 .staff-create-actions .primary-button { width: auto; }
 .staff-reset-form { margin-top: 10px; padding: 11px; border: 1px solid #e8eded; border-radius: 8px; background: #fbfcfc; }
 .staff-reset-form .secondary-button { border: 1px solid #dfe9e7; border-radius: 6px; padding: 8px; color: #3b7771; }
+.staff-department-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 0 42px; }
+.staff-department-summary .muted { font-size: 10px; }
+.staff-department-form { display: flex; align-items: flex-start; gap: 12px; margin: 10px 0 0 42px; }
+.department-options { display: flex; flex: 1; flex-wrap: wrap; gap: 8px 14px; border: 1px solid #e7ecec; border-radius: 7px; padding: 9px; }
+.department-options legend { color: #72878b; font-size: 9px; font-weight: 700; padding: 0 4px; }
+.department-options .checkbox-label { color: #51656b; font-size: 10px; }
+.department-options input { accent-color: #16766e; }
+.production-setup-layout { display: grid; grid-template-columns: minmax(280px, .8fr) minmax(0, 1.4fr); gap: 17px; align-items: start; }
+.department-create-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; margin-bottom: 15px; }
+.department-create-form .edit-button { min-height: 34px; white-space: nowrap; }
+.department-create-form label, .production-step-form label, .production-step-create-form label { display: flex; flex-direction: column; gap: 6px; color: #51656b; font-size: 10px; font-weight: 600; }
+.department-create-form input, .department-edit-form input, .production-step-form input, .production-step-form select, .production-step-create-form input, .production-step-create-form select { width: 100%; min-width: 0; border: 1px solid #dfe6e7; border-radius: 7px; background: #fff; outline: none; padding: 9px 10px; color: #293d43; font-size: 11px; font-weight: 400; }
+.department-create-form input:focus, .department-edit-form input:focus, .production-step-form input:focus, .production-step-form select:focus, .production-step-create-form input:focus, .production-step-create-form select:focus { border-color: #4a9b91; box-shadow: 0 0 0 3px rgba(51, 142, 131, .11); }
+.department-list, .production-step-list { list-style: none; padding: 0; margin: 0; }
+.department-list > li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 0; border-top: 1px solid #edf0f0; }
+.department-list > li > strong { color: #425b60; font-size: 11px; }
+.department-actions { display: flex; gap: 7px; }
+.department-edit-form { display: flex; width: 100%; align-items: center; gap: 7px; }
+.department-edit-form input { flex: 1; }
+.production-steps-panel { min-width: 0; }
+.production-steps-hint { margin: -5px 0 15px; }
+.production-step-entry { display: flex; flex-direction: column; gap: 11px; padding: 14px 0; border-top: 1px solid #edf0f0; }
+.production-step-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.production-step-heading strong { color: #425b60; font-size: 11px; }
+.production-step-heading span { color: #879599; font-size: 9px; }
+.production-step-form { display: grid; grid-template-columns: minmax(110px, .8fr) minmax(140px, 1.2fr) minmax(135px, .8fr) auto; align-items: end; gap: 9px; }
+.production-step-form .edit-button { min-height: 34px; white-space: nowrap; }
+.production-step-actions { display: flex; align-items: center; gap: 8px; }
+.production-step-create-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 8px; padding: 14px; border: 1px solid #e8eded; border-radius: 9px; background: #fbfcfc; }
+.production-step-create-form .form-hint { grid-column: 1 / -1; margin: 0; }
+.production-step-create-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.production-step-create-actions .primary-button { width: auto; }
+.production-step-entry .alert { margin: 0; }
+@media (max-width: 960px) { .production-setup-layout { grid-template-columns: 1fr; } .production-step-form { grid-template-columns: minmax(120px, .8fr) minmax(150px, 1.2fr); } .production-step-form .edit-button { justify-self: start; } }
 @media (max-width: 680px) {
   .topbar { height: auto; min-height: 72px; flex-wrap: wrap; gap: 8px; padding-top: 10px; padding-bottom: 10px; }
   .topbar-nav { margin: 0 auto 0 8px; }
@@ -213,4 +247,11 @@ footer span { padding: 0 5px; color: #bbc5c7; }
   .staff-directory-actions .edit-button { white-space: nowrap; }
   .staff-create-form { padding: 12px; }
   .account-dialog { padding: 18px; }
+  .department-create-form, .production-step-form { grid-template-columns: 1fr; }
+  .production-step-create-form { grid-template-columns: 1fr; }
+  .production-step-create-actions, .production-step-create-form .form-hint { grid-column: 1; }
+  .department-create-form .edit-button, .production-step-form .edit-button { justify-self: stretch; }
+  .staff-department-summary { align-items: flex-start; flex-direction: column; margin-left: 0; }
+  .staff-department-form { flex-direction: column; margin-left: 0; }
+  .department-options { width: 100%; }
 }

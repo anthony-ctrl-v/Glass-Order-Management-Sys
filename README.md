@@ -34,7 +34,7 @@ Implementation is being delivered in four milestones. Milestone 1 covers custome
 
 ## Development Status
 
-Milestones 1 (customers and orders), 2 (glass products and specifications), and 3 (Physical Tracking) are merged into `main`. Production Workflow issues #24–#30 are defined; issue #24 (staff accounts and sign-in) is in progress on `feature/issue-24-staff-accounts`.
+Milestones 1 (customers and orders), 2 (glass products and specifications), and 3 (Physical Tracking) are merged into `main`. Production Workflow issues #24–#30 are defined. Issue #24 (staff accounts and sign-in) is merged; issue #25 (departments and production steps) is in progress on `feature/issue-25-departments-production-steps`.
 
 ## Basic Local Setup
 
@@ -56,7 +56,7 @@ Milestones 1 (customers and orders), 2 (glass products and specifications), and 
 The API runs at <http://localhost:3001>; Vite proxies `/api` requests to it during development.
 Do not commit `.env` files or credentials.
 
-All business APIs require an active staff session; health checks and authentication/session endpoints are public. Administrators can manage orders, customers, and glass catalogs. Administrators and Supervisors can create, disable, and reset non-Administrator staff accounts; only Administrators can create or manage Administrator accounts. Production Staff can sign in and view records, but cannot make changes. Production Workflow editing and scanning screens are being delivered in the remaining milestone issues.
+All business APIs require an active staff session; health checks and authentication/session endpoints are public. Administrators can manage orders, customers, and glass catalogs. Administrators and Supervisors can create, disable, and reset non-Administrator staff accounts; only Administrators can create or manage Administrator accounts. Administrators and Supervisors can configure departments, production-step defaults, and the standard order of steps; newly created custom steps are included in future orders. Production Staff can sign in and view records, but cannot make changes. Production checklists, per-order step reordering, scanning, audits, queues, and readiness are being delivered in the remaining milestone issues.
 Staff can change their own password from the top-right account menu by confirming their current password. Changing it signs out their other active sessions. New staff accounts are created from the Staff directory when needed.
 
 For current project activity and verification notes, see `AGENT-LOG.md`.

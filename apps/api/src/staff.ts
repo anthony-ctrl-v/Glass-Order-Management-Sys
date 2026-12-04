@@ -1,9 +1,12 @@
 import { Router } from "express";
+import type { Prisma } from "@prisma/client";
 import { requireRoles } from "./auth.js";
 import { prisma } from "./db.js";
+import { ConflictError, NotFoundError } from "./errors.js";
 import {
   createStaffSchema,
   resetStaffPasswordSchema,
+  updateStaffDepartmentsSchema,
   updateStaffStatusSchema,
 } from "./validation.js";
 import { hashPassword } from "./staff-security.js";
@@ -18,7 +21,20 @@ const staffSummarySelect = {
   role: true,
   active: true,
   createdAt: true,
+  departmentAssignments: {
+    select: { department: { select: { id: true, name: true } } },
+  },
 } as const;
+
+type StaffSummary = Prisma.StaffGetPayload<{ select: typeof staffSummarySelect }>;
+
+function serializeStaff(staff: StaffSummary) {
+  const { departmentAssignments, ...summary } = staff;
+  return {
+    ...summary,
+    departments: departmentAssignments.map(({ department }) => department),
+  };
+}
 
 staffRouter.use(requireRoles("ADMINISTRATOR", "SUPERVISOR"));
 
@@ -28,7 +44,7 @@ staffRouter.get("/", async (_request, response, next) => {
       select: staffSummarySelect,
       orderBy: { username: "asc" },
     });
-    response.json(staff);
+    response.json(staff.map(serializeStaff));
   } catch (error) {
     next(error);
   }
@@ -57,7 +73,7 @@ staffRouter.post("/", async (request, response, next) => {
       },
       select: staffSummarySelect,
     });
-    response.status(201).json(staff);
+    response.status(201).json(serializeStaff(staff));
   } catch (error) {
     next(error);
   }
@@ -123,7 +139,50 @@ staffRouter.patch("/:id", async (request, response, next) => {
       response.status(409).json({ error: "The last active Administrator cannot be disabled." });
       return;
     }
-    response.json(result.staff);
+    response.json(serializeStaff(result.staff));
+  } catch (error) {
+    next(error);
+  }
+});
+
+staffRouter.put("/:id/departments", async (request, response, next) => {
+  try {
+    const input = updateStaffDepartmentsSchema.parse(request.body);
+    const actor = response.locals.staff;
+    if (!actor) {
+      response.status(401).json({ error: "Sign in to continue." });
+      return;
+    }
+
+    const target = await prisma.staff.findUnique({
+      where: { id: request.params.id },
+      select: { id: true, role: true },
+    });
+    if (!target) throw new NotFoundError("Staff account not found.");
+    if (actor.role === "SUPERVISOR" && target.role === "ADMINISTRATOR") {
+      response.status(403).json({ error: "Supervisors cannot manage Administrator accounts." });
+      return;
+    }
+
+    const departments = await prisma.department.findMany({
+      where: { id: { in: input.departmentIds } },
+      select: { id: true },
+    });
+    if (departments.length !== input.departmentIds.length) {
+      throw new NotFoundError("One or more departments were not found.");
+    }
+
+    const staff = await prisma.$transaction(async (transaction) => {
+      await transaction.staffDepartment.deleteMany({ where: { staffId: target.id } });
+      if (input.departmentIds.length > 0) {
+        await transaction.staffDepartment.createMany({
+          data: input.departmentIds.map((departmentId) => ({ staffId: target.id, departmentId })),
+        });
+      }
+      return transaction.staff.findUnique({ where: { id: target.id }, select: staffSummarySelect });
+    });
+    if (!staff) throw new ConflictError("The staff account changed while assigning departments.");
+    response.json(serializeStaff(staff));
   } catch (error) {
     next(error);
   }

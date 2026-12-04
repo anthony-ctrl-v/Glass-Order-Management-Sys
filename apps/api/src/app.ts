@@ -7,6 +7,7 @@ import { customersRouter } from "./customers.js";
 import { ConflictError, NotFoundError } from "./errors.js";
 import { glassCatalogRouter, glassSpecificationsRouter } from "./glass-specifications.js";
 import { ordersRouter } from "./orders.js";
+import { productionSetupRouter } from "./production-setup.js";
 import { staffRouter } from "./staff.js";
 
 export const app = express();
@@ -20,6 +21,7 @@ app.get("/api/health", (_request, response) => {
 app.use("/api/auth", authRouter);
 app.use("/api", requireAuthentication);
 app.use("/api/staff", staffRouter);
+app.use("/api/production-setup", productionSetupRouter);
 app.use("/api/customers", customersRouter);
 app.use("/api/orders", ordersRouter);
 app.use("/api/glass-catalogs", glassCatalogRouter);
