@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "
 import { api } from "./api";
 import { GlassCatalogManager } from "./GlassCatalogManager";
 import { GlassUnitEditor } from "./GlassUnitEditor";
+import { DepartmentQueueWorkspace } from "./DepartmentQueueWorkspace";
 import { ProductionScanWorkspace } from "./ProductionScanWorkspace";
 import { ProductionSetup } from "./ProductionSetup";
 import { StaffLogin } from "./StaffLogin";
@@ -655,7 +656,8 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [physicalTrackingByOrder, setPhysicalTrackingByOrder] = useState<Record<string, OrderPhysicalTracking>>({});
   const [glassCatalogs, setGlassCatalogs] = useState<GlassCatalogEntry[]>([]);
-  const [activeView, setActiveView] = useState<"orders" | "catalogs" | "staff" | "productionSetup" | "productionScans">("orders");
+  const [activeView, setActiveView] = useState<"orders" | "catalogs" | "staff" | "productionSetup" | "productionScans" | "departmentQueues">("orders");
+  const [departmentQueuesAsOf, setDepartmentQueuesAsOf] = useState<string | null>(null);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [editingSpecItemId, setEditingSpecItemId] = useState<string | null>(null);
   const [editingOrderItem, setEditingOrderItem] = useState<OrderItemEditDraft | null>(null);
@@ -1080,6 +1082,7 @@ export default function App() {
         </a>
         <nav className="topbar-nav" aria-label="Main navigation">
           <button type="button" className={activeView === "orders" ? "active" : ""} onClick={() => setActiveView("orders")}>Orders</button>
+          <button type="button" className={activeView === "departmentQueues" ? "active" : ""} onClick={() => setActiveView("departmentQueues")}>Department queues</button>
           <button type="button" className={activeView === "productionScans" ? "active" : ""} onClick={() => setActiveView("productionScans")}>Production scans</button>
           {isAdministrator && <button type="button" className={activeView === "catalogs" ? "active" : ""} onClick={() => setActiveView("catalogs")}>Glass catalogs</button>}
           {canManageStaff && <button type="button" className={activeView === "staff" ? "active" : ""} onClick={() => setActiveView("staff")}>Staff</button>}
@@ -1098,14 +1101,15 @@ export default function App() {
       <main className="page">
         <section className="intro">
           <div>
-            <p className="eyebrow">WORKSPACE / {activeView === "orders" ? "ORDERS" : activeView === "catalogs" ? "GLASS CATALOGS" : activeView === "staff" ? "STAFF ACCOUNTS" : activeView === "productionScans" ? "PRODUCTION SCANS" : "PRODUCTION SETUP"}</p>
-            <h1>{activeView === "orders" ? "Orders, with the glass details." : activeView === "catalogs" ? "Manage glass reference data." : activeView === "staff" ? "Manage staff access." : activeView === "productionScans" ? "Record production handoffs." : "Configure production workflow."}</h1>
+            <p className="eyebrow">WORKSPACE / {activeView === "orders" ? "ORDERS" : activeView === "catalogs" ? "GLASS CATALOGS" : activeView === "staff" ? "STAFF ACCOUNTS" : activeView === "productionScans" ? "PRODUCTION SCANS" : activeView === "departmentQueues" ? "DEPARTMENT QUEUES" : "PRODUCTION SETUP"}</p>
+            <h1>{activeView === "orders" ? "Orders, with the glass details." : activeView === "catalogs" ? "Manage glass reference data." : activeView === "staff" ? "Manage staff access." : activeView === "productionScans" ? "Record production handoffs." : activeView === "departmentQueues" ? `Your Department Queues${departmentQueuesAsOf ? ` · ${new Date(departmentQueuesAsOf).toLocaleDateString()}` : ""}` : "Configure production workflow."}</h1>
             <p className="intro-copy">{activeView === "orders"
               ? isAdministrator ? "Review orders and manage customer, pricing, and glass-specification details." : "Review orders and their physical tracking details. Order changes are restricted to Administrators."
               : activeView === "catalogs" ? "Maintain the product and process catalogs used by glass-unit specifications."
                 : activeView === "staff" ? "Create staff logins, assign departments, disable accounts, and reset passwords. Existing passwords are never displayed."
                   : activeView === "productionScans" ? "Scan physical pane or unit identifiers to record production status and department handoffs."
-                    : "Set up departments and production steps with default work areas and delay targets."}</p>
+                    : activeView === "departmentQueues" ? "Review available work for your departments and identify work that is past its weekday-based delay target."
+                      : "Set up departments and production steps with default work areas and delay targets."}</p>
           </div>
           {(activeView === "orders" || activeView === "catalogs") && <div className="intro-stat"><strong>{activeView === "orders" ? orders.length : glassCatalogs.length}</strong><span>{activeView === "orders" ? "orders on file" : "catalog entries"}</span></div>}
         </section>
@@ -1117,6 +1121,13 @@ export default function App() {
             <StaffManager currentUser={currentStaff} />
           ) : activeView === "productionSetup" ? (
             <ProductionSetup />
+          ) : activeView === "departmentQueues" ? (
+            <DepartmentQueueWorkspace
+              latestScanUpdate={latestScanUpdate}
+              connectionVersion={scanConnectionVersion}
+              isLiveConnected={scanStreamConnected}
+              onAsOfChange={setDepartmentQueuesAsOf}
+            />
           ) : activeView === "productionScans" ? (
             <ProductionScanWorkspace
               latestScanUpdate={latestScanUpdate}

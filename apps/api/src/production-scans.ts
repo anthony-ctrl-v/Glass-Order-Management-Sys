@@ -7,7 +7,14 @@ import {
   availableProductionScanActions,
   assertProductionScanAction,
   canUpdateProductionDepartment,
+  type ProductionScanAction,
+  type ProductionTaskStatus,
 } from "./production-scan-rules.js";
+import {
+  compareProductionQueueTasks,
+  isOrderPastDue,
+  productionTaskDelay,
+} from "./production-queue-rules.js";
 import { productionScanEventHub } from "./production-scan-events.js";
 import { prisma } from "./db.js";
 import { productionScanSchema, scanIdentifierSchema } from "./validation.js";
@@ -27,6 +34,26 @@ type PhysicalScanTarget = {
   panes: { id: string; identifier: string; panePosition: number }[];
   paneId: string | null;
   panePosition: number | null;
+};
+
+type DepartmentQueueTask = {
+  id: string;
+  orderId: string;
+  orderNumber: number;
+  orderDueDate: Date | null;
+  orderItemDescription: string;
+  targetIdentifier: string;
+  targetLabel: string;
+  stepName: string;
+  detailSnapshot: string | null;
+  status: ProductionTaskStatus;
+  latestAction: ProductionScanAction | null;
+  latestActivityAt: Date | null;
+  availableActions: ProductionScanAction[];
+  delayTargetWorkdays: number;
+  elapsedWorkdays: number | null;
+  isLate: boolean;
+  isOrderPastDue: boolean;
 };
 
 async function findPhysicalScanTarget(client: ScanTargetClient, identifier: string): Promise<PhysicalScanTarget> {
@@ -196,6 +223,186 @@ productionScansRouter.get("/events", (request, response) => {
     clearInterval(sessionCheck);
     unsubscribe();
   });
+});
+
+productionScansRouter.get("/queues", async (_request, response, next) => {
+  try {
+    const staff = response.locals.staff;
+    if (!staff) throw new ConflictError("Sign in to continue.");
+
+    const staffDepartments = await prisma.staffDepartment.findMany({
+      where: { staffId: staff.id },
+      select: { departmentId: true },
+    });
+    const assignedDepartmentIds = new Set(staffDepartments.map(({ departmentId }) => departmentId));
+    const departments = await prisma.department.findMany({
+      where: staff.role === "PRODUCTION_STAFF" ? { id: { in: [...assignedDepartmentIds] } } : undefined,
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    });
+    const candidateTasks = staff.role === "PRODUCTION_STAFF" && departments.length === 0
+      ? []
+      : await prisma.productionChecklistTask.findMany({
+          where: {
+            status: { not: "READY" },
+            checklistStep: {
+              order: { is: { releasedAt: { not: null }, status: { not: "CANCELLED" } } },
+              ...(staff.role === "PRODUCTION_STAFF" ? { departmentId: { in: [...assignedDepartmentIds] } } : {}),
+            },
+          },
+          orderBy: [{ checklistStep: { sortOrder: "asc" } }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            status: true,
+            detailSnapshot: true,
+            physicalPaneId: true,
+            physicalUnitId: true,
+            physicalPane: {
+              select: {
+                id: true,
+                identifier: true,
+                panePosition: true,
+                physicalUnit: {
+                  select: {
+                    id: true,
+                    identifier: true,
+                    unitNumber: true,
+                    panes: { select: { id: true } },
+                    orderItem: { select: { description: true } },
+                  },
+                },
+              },
+            },
+            physicalUnit: {
+              select: {
+                id: true,
+                identifier: true,
+                unitNumber: true,
+                panes: { select: { id: true } },
+                orderItem: { select: { description: true } },
+              },
+            },
+            checklistStep: {
+              select: {
+                nameSnapshot: true,
+                departmentId: true,
+                departmentNameSnapshot: true,
+                sortOrder: true,
+                delayTargetWorkdays: true,
+                order: {
+                  select: {
+                    id: true,
+                    orderNumber: true,
+                    dueDate: true,
+                  },
+                },
+              },
+            },
+            scanEvents: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { action: true, createdAt: true },
+            },
+          },
+        });
+
+    const orderIds = new Set<string>();
+    const paneIds = new Set<string>();
+    const unitIds = new Set<string>();
+    for (const task of candidateTasks) {
+      orderIds.add(task.checklistStep.order.id);
+      if (task.physicalUnit) {
+        unitIds.add(task.physicalUnit.id);
+        for (const pane of task.physicalUnit.panes) paneIds.add(pane.id);
+      }
+      if (task.physicalPane) {
+        paneIds.add(task.physicalPane.id);
+        for (const pane of task.physicalPane.physicalUnit.panes) paneIds.add(pane.id);
+      }
+    }
+
+    const previousTasks = candidateTasks.length === 0
+      ? []
+      : await prisma.productionChecklistTask.findMany({
+          where: {
+            checklistStep: { orderId: { in: [...orderIds] } },
+            OR: [
+              ...(paneIds.size > 0 ? [{ physicalPaneId: { in: [...paneIds] } }] : []),
+              ...(unitIds.size > 0 ? [{ physicalUnitId: { in: [...unitIds] } }] : []),
+            ],
+          },
+          select: {
+            id: true,
+            status: true,
+            physicalPaneId: true,
+            physicalUnitId: true,
+            checklistStep: { select: { sortOrder: true, departmentId: true } },
+          },
+        });
+
+    const now = new Date();
+    const tasksByDepartment = new Map<string, DepartmentQueueTask[]>();
+
+    for (const task of candidateTasks) {
+      const paneIdsForTask = new Set(
+        task.physicalUnit?.panes.map(({ id }) => id)
+          ?? task.physicalPane?.physicalUnit.panes.map(({ id }) => id)
+          ?? [],
+      );
+      const priorTasks = previousTasksFor(task, previousTasks, paneIdsForTask);
+      const latestEvent = task.scanEvents[0] ?? null;
+      const availableActions = availableProductionScanActions(
+        task.status,
+        priorTasks.map(({ status }) => status),
+        latestEvent?.action ?? null,
+      );
+      if (availableActions.length === 0) continue;
+
+      const delay = productionTaskDelay(
+        task.status,
+        latestEvent?.createdAt ?? null,
+        task.checklistStep.delayTargetWorkdays,
+        now,
+      );
+      const orderPastDue = isOrderPastDue(task.checklistStep.order.dueDate, now);
+      const queueTask = {
+        id: task.id,
+        orderId: task.checklistStep.order.id,
+        orderNumber: task.checklistStep.order.orderNumber,
+        orderDueDate: task.checklistStep.order.dueDate,
+        orderItemDescription: task.physicalUnit?.orderItem.description
+          ?? task.physicalPane?.physicalUnit.orderItem.description
+          ?? "",
+        targetIdentifier: task.physicalPane?.identifier ?? task.physicalUnit?.identifier ?? "",
+        targetLabel: task.physicalPane
+          ? `Pane ${task.physicalPane.panePosition} · Unit ${task.physicalPane.physicalUnit.unitNumber}`
+          : `Unit ${task.physicalUnit?.unitNumber ?? ""}`,
+        stepName: task.checklistStep.nameSnapshot,
+        detailSnapshot: task.detailSnapshot,
+        status: task.status,
+        latestAction: latestEvent?.action ?? null,
+        latestActivityAt: latestEvent?.createdAt ?? null,
+        availableActions,
+        delayTargetWorkdays: task.checklistStep.delayTargetWorkdays,
+        elapsedWorkdays: delay.elapsedWorkdays,
+        isLate: delay.isLate || orderPastDue,
+        isOrderPastDue: orderPastDue,
+      };
+      const departmentTasks = tasksByDepartment.get(task.checklistStep.departmentId) ?? [];
+      departmentTasks.push(queueTask);
+      tasksByDepartment.set(task.checklistStep.departmentId, departmentTasks);
+    }
+
+    response.json({
+      asOf: now,
+      departments: departments.map((department) => ({
+        ...department,
+        tasks: (tasksByDepartment.get(department.id) ?? []).sort(compareProductionQueueTasks),
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 productionScansRouter.get("/lookup", async (request, response, next) => {

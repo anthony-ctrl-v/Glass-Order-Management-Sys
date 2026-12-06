@@ -355,3 +355,20 @@ This file records agent-assisted work and the related user verification for this
 - Work completed: Made the Orders register span the workspace width for Administrators, Supervisors, and Production Staff. The Administrator-only Create an order and Add a customer forms are collapsed, expandable panels below the register. Selecting a saved customer to edit automatically expands the customer form.
 - Tests or checks run: Web production build and `git diff --check` passed.
 - User verification: Pending.
+
+## Issue #027 — Department Queues (GitHub #29)
+
+- Date: 2026-12-06
+- Agent: GitHub Copilot
+- Work completed: Added an authenticated department queue API and workspace. Queues reuse production scan eligibility rules, show Production Staff only their assigned departments, and show all departments to Administrators and Supervisors. Queue items include order, glass description, physical identifier, step, status, due date, and weekday-based delay details. Staged and in-progress work is marked late only after its configured target is exceeded; each scan resets the delay clock. Orders past their due calendar date are also flagged and sorted ahead of other work, with the oldest due orders first; department summaries count unique late orders. Added clipboard buttons beside queue barcodes. The workspace refreshes on scan events, SSE reconnection, manual requests, and every 60 seconds. Adjusted spacing to prevent queue guidance and production-scan task guidance from overlapping, and moved the queue date into the page title.
+- Tests or checks run: All 66 API tests passed; API and web production builds passed; `git diff --check` passed. Web production builds and whitespace checks also passed after the UI follow-ups. Live role-based browser and database integration checks remain pending.
+- User verification: Pending.
+- Follow-up:
+  - Verify assigned-department visibility, available work, and late-work display with signed-in test accounts and production data.
+  - Commit, push, and open a PR when requested.
+- Related Work:
+  - Issue: #29 — Show departments queues and delays (Production Workflow milestone)
+  - Branch: `feature/issue-29-department-queues`
+  - Migration: None
+  - Commit or tag: None
+  - Pull request: None

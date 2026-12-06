@@ -82,6 +82,37 @@ export type ProductionScanLookup = {
   tasks: ProductionScanTask[];
 };
 
+export type DepartmentQueueTask = {
+  id: string;
+  orderId: string;
+  orderNumber: number;
+  orderDueDate: string | null;
+  orderItemDescription: string;
+  targetIdentifier: string;
+  targetLabel: string;
+  stepName: string;
+  detailSnapshot: string | null;
+  status: ProductionTaskStatus;
+  latestAction: ProductionScanAction | null;
+  latestActivityAt: string | null;
+  availableActions: ProductionScanAction[];
+  delayTargetWorkdays: number;
+  elapsedWorkdays: number | null;
+  isLate: boolean;
+  isOrderPastDue: boolean;
+};
+
+export type DepartmentQueue = {
+  id: string;
+  name: string;
+  tasks: DepartmentQueueTask[];
+};
+
+export type DepartmentQueues = {
+  asOf: string;
+  departments: DepartmentQueue[];
+};
+
 export type OrderPhysicalTracking = {
   items: OrderItemPhysicalTracking[];
   checklistSteps: OrderChecklistStep[];
