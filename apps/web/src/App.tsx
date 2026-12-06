@@ -63,6 +63,14 @@ type OrderItemEditDraft = {
   unitPrice: string;
 };
 
+const productionReadinessLabels: Record<Order["productionReadiness"]["status"], string> = {
+  CANCELLED: "Cancelled",
+  NOT_RELEASED: "Not released",
+  CHECKLIST_UNAVAILABLE: "Checklist unavailable",
+  INCOMPLETE: "Production incomplete",
+  READY_TO_SHIP: "Ready to ship",
+};
+
 const emptyCustomer: CustomerForm = {
   legalName: "",
   phone: "",
@@ -764,6 +772,15 @@ export default function App() {
       await api.recordChecklistContentChange(orderId, { action, reason });
       const tracking = await api.orderPhysicalTracking(orderId);
       setPhysicalTrackingByOrder((current) => ({ ...current, [orderId]: tracking }));
+      let readinessRefreshError = "";
+      if (action.type === "ADD_TASK" || action.type === "REMOVE_TASK") {
+        try {
+          const updatedOrder = await api.order(orderId);
+          setOrders((current) => current.map((order) => order.id === orderId ? updatedOrder : order));
+        } catch (caught) {
+          readinessRefreshError = caught instanceof Error ? caught.message : "Could not reload order readiness.";
+        }
+      }
       const order = orders.find(({ id }) => id === orderId);
       const actionLabel = action.type === "ADD_TASK"
         ? "task added"
@@ -772,7 +789,11 @@ export default function App() {
           : action.type === "CHANGE_STEP_DEPARTMENT"
             ? "checklist department updated"
             : "task details updated";
-      setNotice(order ? `Order #${order.orderNumber} ${actionLabel}.` : `Checklist ${actionLabel}.`);
+      if (readinessRefreshError) {
+        setError(`Checklist change was saved, but order readiness could not be refreshed: ${readinessRefreshError}`);
+      } else {
+        setNotice(order ? `Order #${order.orderNumber} ${actionLabel}.` : `Checklist ${actionLabel}.`);
+      }
       return true;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not update checklist content.");
@@ -827,6 +848,16 @@ export default function App() {
     if (!currentStaff) return;
 
     const source = new EventSource("/api/production-scans/events", { withCredentials: true });
+    const refreshOrders = () => {
+      void api.orders()
+        .then(setOrders)
+        .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Could not refresh order readiness."));
+    };
+    const refreshOrder = (orderId: string) => {
+      void api.order(orderId)
+        .then((order) => setOrders((current) => current.map((existing) => existing.id === orderId ? order : existing)))
+        .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Could not refresh order readiness."));
+    };
     const refreshTracking = (orderId: string) => {
       void api.orderPhysicalTracking(orderId)
         .then((tracking) => setPhysicalTrackingByOrder((current) => ({ ...current, [orderId]: tracking })))
@@ -840,12 +871,16 @@ export default function App() {
       if (!orderId) return;
       scanUpdateSequence.current += 1;
       setLatestScanUpdate({ orderId, sequence: scanUpdateSequence.current });
+      refreshOrder(orderId);
       if (physicalTrackingByOrderRef.current[orderId]) refreshTracking(orderId);
     };
 
+    let hasConnected = false;
     source.onopen = () => {
       setScanStreamConnected(true);
       setScanConnectionVersion((current) => current + 1);
+      if (hasConnected) refreshOrders();
+      hasConnected = true;
       refreshLoadedTracking();
     };
     source.onerror = () => setScanStreamConnected(false);
@@ -1151,7 +1186,18 @@ export default function App() {
                     <tbody>{orders.map((order) => (
                       <Fragment key={order.id}>
                         <tr>
-                          <td><strong className="order-number">#{order.orderNumber}</strong><span className="line-count">{order.items.length} line{order.items.length === 1 ? "" : "s"}</span></td>
+                          <td>
+                            <strong className="order-number">#{order.orderNumber}</strong>
+                            <span className="line-count">{order.items.length} line{order.items.length === 1 ? "" : "s"}</span>
+                            <span className={`readiness-badge ${order.productionReadiness.status.toLowerCase().replaceAll("_", "-")}`}>
+                              {productionReadinessLabels[order.productionReadiness.status]}
+                            </span>
+                            {(order.productionReadiness.status === "READY_TO_SHIP" || order.productionReadiness.status === "INCOMPLETE") && (
+                              <span className="readiness-progress">
+                                {order.productionReadiness.completedTasks}/{order.productionReadiness.totalTasks} production tasks complete
+                              </span>
+                            )}
+                          </td>
                           <td>{order.customer.legalName}</td>
                           <td className="order-glass-cell" title={order.items.map((item) => `Line ${item.lineNumber}: ${item.description}`).join(" · ")}>
                             {order.items.slice(0, 2).map((item) => <span className="order-glass-summary" key={item.id}>{item.description}</span>)}

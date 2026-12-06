@@ -11,7 +11,7 @@ import {
   assertTargetMatchesChecklistScope,
 } from "./checklist-edit-rules.js";
 import { assertChecklistCanBeReordered } from "./checklist-ordering.js";
-import { glassUnitInclude, saveGlassUnitForOrderItem } from "./glass-specifications.js";
+import { saveGlassUnitForOrderItem } from "./glass-specifications.js";
 import { lockOrder } from "./order-lock.js";
 import {
   assertOrderCanBeReleased,
@@ -19,7 +19,7 @@ import {
   buildPhysicalUnitSeeds,
   physicalUnitTrackingSelect,
 } from "./physical-tracking.js";
-import { serializeOrder } from "./serializers.js";
+import { orderInclude, serializeOrder } from "./serializers.js";
 import {
   checklistContentChangeSchema,
   createOrderSchema,
@@ -337,11 +337,6 @@ ordersRouter.use((request, response, next) => {
   }
   requireRoles("ADMINISTRATOR")(request, response, next);
 });
-
-const orderInclude = {
-  items: { orderBy: { lineNumber: "asc" as const }, include: { glassUnit: { include: glassUnitInclude } } },
-  customer: true,
-} as const;
 
 ordersRouter.get("/", async (_request, response, next) => {
   try {
