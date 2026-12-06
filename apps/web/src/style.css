@@ -185,6 +185,7 @@ td:last-child, th:last-child { padding-right: 22px; }
 .production-scan-task-heading > div { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .production-scan-task-heading strong { color: #344b51; font-size: 11px; }
 .production-scan-task-heading small, .last-scan { color: #849397; font-size: 9px; }
+.production-scan-task-list > li > .form-hint { margin: 8px 0 0; }
 .last-scan { margin: 9px 0; }
 .task-status { flex: 0 0 auto; border-radius: 16px; padding: 5px 9px; background: #edf1f1; color: #647579; font-size: 9px; font-weight: 700; }
 .task-status.received { background: #eaf2f6; color: #4b7080; }
@@ -198,6 +199,38 @@ td:last-child, th:last-child { padding-right: 22px; }
 .scan-history ol { display: flex; flex-direction: column; gap: 5px; padding-left: 17px; }
 .scan-history li { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .scan-history li span, .scan-history li small { color: #849397; }
+.department-queues-panel { max-width: none; }
+.department-queues-heading { align-items: flex-start; }
+.department-queue-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.queue-connection { color: #879599; font-size: 9px; }
+.queue-connection.connected { color: #41836c; }
+.department-queues-panel > .form-hint { margin: 8px 0 0; }
+.department-queue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.department-queue-card { min-width: 0; padding: 14px; border: 1px solid #e3eaea; border-radius: 9px; background: #fbfcfc; }
+.department-queue-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid #e9eeee; }
+.department-queue-card-heading h3 { margin: 0; color: #284f4d; font: 700 14px Manrope, sans-serif; }
+.department-queue-card-heading > div { display: flex; flex-direction: column; gap: 3px; }
+.department-queue-card-heading span { color: #849397; font-size: 9px; }
+.queue-late-count { flex: 0 0 auto; padding: 4px 8px; border-radius: 14px; background: #eaf3ed; color: #4a8062 !important; font-weight: 700; }
+.queue-late-count.late { background: #fae9e7; color: #a64e43 !important; }
+.department-queue-list { display: flex; flex-direction: column; gap: 9px; padding: 0; margin: 11px 0 0; list-style: none; }
+.department-queue-task { display: flex; flex-direction: column; gap: 7px; padding: 11px; border: 1px solid #e5ebeb; border-radius: 7px; background: #fff; }
+.department-queue-task.late { border-color: #e8b8b2; background: #fffafa; }
+.queue-task-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 9px; }
+.queue-task-heading > div { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.queue-task-heading .eyebrow { margin: 0; }
+.queue-task-heading strong, .queue-task-step { color: #344b51; font-size: 10px; }
+.queue-task-heading .task-status.late { background: #fae9e7; color: #a64e43; }
+.queue-task-description { margin: 0; color: #617379; font-size: 9px; }
+.queue-barcode { display: flex; min-width: 0; align-items: center; gap: 5px; }
+.queue-barcode code { min-width: 0; color: #71858a; font-size: 9px; overflow-wrap: anywhere; }
+.copy-barcode-button { display: grid; width: 23px; height: 23px; flex: 0 0 auto; place-items: center; padding: 4px; border: 1px solid #dfe9e7; border-radius: 5px; background: #fff; color: #4a7772; }
+.copy-barcode-button:hover { border-color: #9dc6bf; background: #f2f8f6; }
+.copy-barcode-button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
+.queue-task-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; color: #71858a; font-size: 9px; }
+.queue-late-message { margin: 0; color: #a64e43; font-size: 9px; font-weight: 700; }
+.queue-last-activity { color: #849397; font-size: 8px; }
+.department-queue-empty { margin: 12px 0 0; color: #849397; font-size: 10px; }
 .pane-summary-list { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
 .pane-summary-list > div { display: flex; flex-direction: column; gap: 2px; padding-left: 9px; border-left: 2px solid #cfe3de; }
 .pane-summary-list strong { color: #425b60; font-size: 10px; }

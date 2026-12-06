@@ -12,6 +12,7 @@ import type {
   ProductionScanLookup,
   ProductionTaskScanEvent,
   ProductionStepType,
+  DepartmentQueues,
   StaffAccount,
   StaffRole,
   StaffUser,
@@ -73,6 +74,7 @@ export const api = {
   deleteProductionDepartment: (id: string) =>
     request<{ ok: boolean }>(`/production-setup/departments/${id}`, { method: "DELETE" }),
   productionSteps: () => request<ProductionStepType[]>("/production-setup/steps"),
+  productionQueues: () => request<DepartmentQueues>("/production-scans/queues"),
   createProductionStep: (body: {
     name: string;
     paneHeatTreatment: ProductionStepType["paneHeatTreatment"];
