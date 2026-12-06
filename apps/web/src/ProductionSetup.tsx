@@ -16,11 +16,18 @@ const stepCodeLabels: Record<string, string> = {
 type ProductionStepEditorProps = {
   step: ProductionStepType;
   departments: Department[];
+  canSelectPaneHeatTreatment: boolean;
   onSaved: (step: ProductionStepType) => void;
 };
 
-function ProductionStepEditor({ step, departments, onSaved }: ProductionStepEditorProps) {
+function parsePaneHeatTreatment(value: string): ProductionStepType["paneHeatTreatment"] {
+  if (value === "TEMPERED" || value === "HEAT_STRENGTHENED") return value;
+  return null;
+}
+
+function ProductionStepEditor({ step, departments, canSelectPaneHeatTreatment, onSaved }: ProductionStepEditorProps) {
   const [name, setName] = useState(step.name);
+  const [paneHeatTreatment, setPaneHeatTreatment] = useState(step.paneHeatTreatment);
   const [departmentId, setDepartmentId] = useState(step.defaultDepartmentId);
   const [delayTargetWorkdays, setDelayTargetWorkdays] = useState(String(step.delayTargetWorkdays));
   const [saving, setSaving] = useState(false);
@@ -29,6 +36,7 @@ function ProductionStepEditor({ step, departments, onSaved }: ProductionStepEdit
 
   useEffect(() => {
     setName(step.name);
+    setPaneHeatTreatment(step.paneHeatTreatment);
     setDepartmentId(step.defaultDepartmentId);
     setDelayTargetWorkdays(String(step.delayTargetWorkdays));
   }, [step]);
@@ -41,6 +49,7 @@ function ProductionStepEditor({ step, departments, onSaved }: ProductionStepEdit
     try {
       const updated = await api.updateProductionStep(step.id, {
         name,
+        paneHeatTreatment,
         defaultDepartmentId: departmentId,
         delayTargetWorkdays: Number(delayTargetWorkdays),
       });
@@ -61,6 +70,11 @@ function ProductionStepEditor({ step, departments, onSaved }: ProductionStepEdit
       </div>
       <form className="production-step-form" onSubmit={(event) => void save(event)}>
         <label>Step name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        {canSelectPaneHeatTreatment && <label>Applies to heat treatment<select value={paneHeatTreatment ?? ""} onChange={(event) => setPaneHeatTreatment(parsePaneHeatTreatment(event.target.value))}>
+            <option value="">Not treatment-specific</option>
+            <option value="TEMPERED">Tempered panes</option>
+            <option value="HEAT_STRENGTHENED">Heat-strengthened panes</option>
+          </select></label>}
         <label>Default department<select required value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
           {departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}
         </select></label>
@@ -81,6 +95,7 @@ export function ProductionSetup() {
   const [editingDepartmentName, setEditingDepartmentName] = useState("");
   const [creatingStep, setCreatingStep] = useState(false);
   const [stepName, setStepName] = useState("");
+  const [stepPaneHeatTreatment, setStepPaneHeatTreatment] = useState<ProductionStepType["paneHeatTreatment"]>(null);
   const [stepDepartmentId, setStepDepartmentId] = useState("");
   const [stepDelayTargetWorkdays, setStepDelayTargetWorkdays] = useState("1");
   const [stepAfterId, setStepAfterId] = useState("");
@@ -91,6 +106,18 @@ export function ProductionSetup() {
   const [savingDepartment, setSavingDepartment] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const stepScopes = new Map<string, "PANE" | "UNIT">();
+  let inheritedScope: "PANE" | "UNIT" = "PANE";
+  for (const step of [...steps].sort((left, right) => left.sortOrder - right.sortOrder)) {
+    const scope: "PANE" | "UNIT" = step.code === "LAMINATION" || step.code === "INSULATION"
+      ? "UNIT"
+      : step.code.startsWith("CUSTOM_")
+        ? inheritedScope
+        : "PANE";
+    stepScopes.set(step.id, scope);
+    inheritedScope = scope;
+  }
 
   async function refresh() {
     setError("");
@@ -134,11 +161,13 @@ export function ProductionSetup() {
     try {
       const step = await api.createProductionStep({
         name: stepName,
+        paneHeatTreatment: stepPaneHeatTreatment,
         defaultDepartmentId: stepDepartmentId,
         delayTargetWorkdays: Number(stepDelayTargetWorkdays),
         afterStepId: stepAfterId || null,
       });
       setStepName("");
+      setStepPaneHeatTreatment(null);
       setStepDepartmentId("");
       setStepDelayTargetWorkdays("1");
       setStepAfterId(step.id);
@@ -149,6 +178,19 @@ export function ProductionSetup() {
       setStepError(caught instanceof Error ? caught.message : "Could not add this production step.");
     } finally {
       setSavingStep(false);
+    }
+  }
+
+  function updateStepTreatment(value: string) {
+    const treatment = parsePaneHeatTreatment(value);
+    setStepPaneHeatTreatment(treatment);
+    if (treatment) {
+      const currentScope = stepScopes.get(stepAfterId) ?? "PANE";
+      if (currentScope !== "PANE") {
+        const heatTreatmentStep = steps.find(({ code }) => code === "HEAT_TREATMENT");
+        const lastPaneStep = [...steps].reverse().find(({ id }) => stepScopes.get(id) === "PANE");
+        setStepAfterId(heatTreatmentStep?.id ?? lastPaneStep?.id ?? "");
+      }
     }
   }
 
@@ -238,6 +280,7 @@ export function ProductionSetup() {
               onClick={() => {
                 setCreatingStep((current) => !current);
                 setStepAfterId(steps.at(-1)?.id ?? "");
+                setStepPaneHeatTreatment(null);
                 setStepDepartmentId("");
                 setStepError("");
                 setStepNotice("");
@@ -250,6 +293,11 @@ export function ProductionSetup() {
         {stepNotice && <div className="alert success" role="status">{stepNotice}</div>}
         {creatingStep && <form id="production-step-create-form" className="production-step-create-form" onSubmit={(event) => void createStep(event)}>
           <label>Step name<input required maxLength={120} value={stepName} onChange={(event) => setStepName(event.target.value)} /></label>
+          <label>Applies to heat treatment<select value={stepPaneHeatTreatment ?? ""} onChange={(event) => updateStepTreatment(event.target.value)}>
+            <option value="">Not treatment-specific</option>
+            <option value="TEMPERED">Tempered panes</option>
+            <option value="HEAT_STRENGTHENED">Heat-strengthened panes</option>
+          </select></label>
           <label>Default department<select required value={stepDepartmentId} onChange={(event) => setStepDepartmentId(event.target.value)}>
             <option value="" disabled>Choose a department</option>
             {departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}
@@ -257,9 +305,11 @@ export function ProductionSetup() {
           <label>Delay target (working days)<input required type="number" min={1} max={365} value={stepDelayTargetWorkdays} onChange={(event) => setStepDelayTargetWorkdays(event.target.value)} /></label>
           <label>Position in standard order<select value={stepAfterId} onChange={(event) => setStepAfterId(event.target.value)}>
             <option value="">At beginning</option>
-            {steps.map((step) => <option value={step.id} key={step.id}>After {step.name}</option>)}
+            {steps.filter((step) => !stepPaneHeatTreatment || stepScopes.get(step.id) === "PANE")
+              .map((step) => <option value={step.id} key={step.id}>After {step.name}</option>)}
           </select></label>
           <p className="form-hint">This step will be included in the standard workflow for future orders.</p>
+          <p className="form-hint">A treatment-specific step only receives matching panes; the standard Heat Treatment step can handle other treatment types.</p>
           <div className="production-step-create-actions">
             <button className="edit-button" type="button" onClick={() => setCreatingStep(false)}>Cancel</button>
             <button className="primary-button" type="submit" disabled={savingStep}>{savingStep ? "Adding step…" : "Add production step"}</button>
@@ -272,6 +322,10 @@ export function ProductionSetup() {
             key={step.id}
             step={step}
             departments={departments}
+            canSelectPaneHeatTreatment={
+              stepScopes.get(step.id) === "PANE"
+              && (step.code === "HEAT_TREATMENT" || step.code.startsWith("CUSTOM_"))
+            }
             onSaved={updateStep}
           />)}</ul>
         )}

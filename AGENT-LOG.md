@@ -314,3 +314,44 @@ This file records agent-assisted work and the related user verification for this
   - Migrations: `20261204014217_record_production_scans`, `20261204020534_add_outgoing_handoff_staging`
   - Commit: `5ec985e`
   - Pull request: Pending user creation
+
+  ## Issue #025 — Audited Checklist Changes (GitHub #28)
+
+  - Date: 2026-12-06
+  - Agent: GitHub Copilot
+  - Work completed: Added checklist content editing for Administrators and Supervisors. Managers can update pending task details, change a workflow step's department, and add or remove tasks with a required reason. Existing Administrator-only workflow reordering remains locked after production starts and now also requires a reason. Every edit records the actor ID/name snapshot, timestamp, reason, action, target, and before/after snapshots; scan status events remain separate. Tasks with production activity cannot be edited or removed, and a step's department cannot change once any task in that step has started. Added a collapsed order-list summary of the existing line-item glass description.
+  - Tests or checks run: All 59 API tests passed; API and web production builds passed; Prisma schema validation passed; both additive migrations (`20261206104846_checklist_content_audit` and `20261206112200_audit_checklist_reordering`) were applied locally and Prisma reports 13 migrations up to date; `git diff --check` passed. Authenticated browser click-through testing remains pending.
+  - User verification: Pending.
+  - Follow-up:
+    - Review checklist edit controls and the collapsed glass-description summary in the browser.
+    - Commit, push, and open a PR when requested.
+  - Related Work:
+    - Issue: #28 — Allow authorized checklist changes with reasons and audit history
+    - Branch: `feature/issue-28-edit-checklists`
+    - Migrations: `20261206104846_checklist_content_audit`, `20261206112200_audit_checklist_reordering`
+    - Commit or tag: None
+    - Pull request: None
+
+## Issue #026 — Heat-Treatment Workflow Alternatives
+
+- Date: 2026-12-06
+- Agent: GitHub Copilot
+- Work completed: Added a treatment applicability setting for pane-level production steps. Tempering and Heat Strength can now be configured as alternatives: each task is assigned only to the matching pane treatment, and mixed-treatment orders receive both named steps. Generic Heat Treatment steps continue to handle treatments that do not have a dedicated step. Updated Production Setup to edit this applicability and added migration `20261206120000_heat_treatment_step_alternatives`, which classified the existing custom “Tempering” and standard “Heat Strength” steps.
+- User decision: When every treated pane has the same treatment, show only that treatment's step with one task per applicable pane. When panes have different treatments, show separate Tempering and Heat Strength steps, each containing only matching panes. The two steps may use the same department.
+- Tests or checks run: All 61 API tests passed; API and web production builds passed; Prisma validation passed; migration `20261206120000_heat_treatment_step_alternatives` was applied locally and Prisma reports 14 migrations up to date; a read-only database check confirmed the existing Tempering step is marked `TEMPERED` and Heat Strength is marked `HEAT_STRENGTHENED`; `git diff --check` passed.
+- User verification: Pending.
+- Follow-up:
+  - Verify future checklists with all-tempered, all-heat-strengthened, and mixed-treatment orders.
+  - Existing released order checklists remain unchanged because workflow snapshots are preserved.
+- Related Work:
+  - Branch: `feature/issue-28-edit-checklists`
+  - Migration: `20261206120000_heat_treatment_step_alternatives`
+  - Commit or tag: None
+  - Pull request: None
+
+### Issue #28 UI follow-up — Full-width Orders register
+
+- Date: 2026-12-06
+- Work completed: Made the Orders register span the workspace width for Administrators, Supervisors, and Production Staff. The Administrator-only Create an order and Add a customer forms are collapsed, expandable panels below the register. Selecting a saved customer to edit automatically expands the customer form.
+- Tests or checks run: Web production build and `git diff --check` passed.
+- User verification: Pending.

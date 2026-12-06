@@ -12,11 +12,34 @@ export type OrderChecklistStep = {
   stepCodeSnapshot: string;
   nameSnapshot: string;
   scopeSnapshot: "PANE" | "UNIT";
+  departmentId: string;
   departmentNameSnapshot: string;
   delayTargetWorkdays: number;
   sortOrder: number;
   taskCount: number;
 };
+
+export type ChecklistContentChangeType = "TASK_UPDATED" | "TASK_ADDED" | "TASK_REMOVED" | "DEPARTMENT_CHANGED" | "WORKFLOW_REORDERED";
+
+export type ChecklistContentSnapshot = Record<string, unknown>;
+
+export type ChecklistContentChange = {
+  id: string;
+  changeType: ChecklistContentChangeType;
+  subjectId: string;
+  targetLabelSnapshot: string;
+  reason: string;
+  staffNameSnapshot: string;
+  beforeSnapshot: ChecklistContentSnapshot | null;
+  afterSnapshot: ChecklistContentSnapshot | null;
+  createdAt: string;
+};
+
+export type ChecklistContentAction =
+  | { type: "UPDATE_TASK_DETAIL"; taskId: string; detailSnapshot: string | null }
+  | { type: "CHANGE_STEP_DEPARTMENT"; stepId: string; departmentId: string }
+  | { type: "ADD_TASK"; stepId: string; targetKind: "PANE" | "UNIT"; targetId: string; detailSnapshot?: string }
+  | { type: "REMOVE_TASK"; taskId: string };
 
 export type ProductionChecklistTask = {
   id: string;
@@ -62,6 +85,8 @@ export type ProductionScanLookup = {
 export type OrderPhysicalTracking = {
   items: OrderItemPhysicalTracking[];
   checklistSteps: OrderChecklistStep[];
+  departments: Department[];
+  checklistChanges: ChecklistContentChange[];
   canReorderChecklist: boolean;
 };
 
@@ -263,6 +288,7 @@ export type ProductionStepType = {
   id: string;
   code: string;
   name: string;
+  paneHeatTreatment: "TEMPERED" | "HEAT_STRENGTHENED" | null;
   defaultDepartmentId: string;
   sortOrder: number;
   delayTargetWorkdays: number;

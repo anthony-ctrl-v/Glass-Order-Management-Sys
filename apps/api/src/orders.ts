@@ -4,6 +4,12 @@ import { requireRoles } from "./auth.js";
 import { prisma } from "./db.js";
 import { ConflictError, NotFoundError } from "./errors.js";
 import { buildChecklistForOrder } from "./checklist-generation.js";
+import {
+  assertChecklistContentCanBeEdited,
+  assertChecklistStepDepartmentCanBeChanged,
+  assertChecklistTaskIsUnstarted,
+  assertTargetMatchesChecklistScope,
+} from "./checklist-edit-rules.js";
 import { assertChecklistCanBeReordered } from "./checklist-ordering.js";
 import { glassUnitInclude, saveGlassUnitForOrderItem } from "./glass-specifications.js";
 import { lockOrder } from "./order-lock.js";
@@ -15,6 +21,7 @@ import {
 } from "./physical-tracking.js";
 import { serializeOrder } from "./serializers.js";
 import {
+  checklistContentChangeSchema,
   createOrderSchema,
   reorderChecklistSchema,
   updateOrderItemSchema,
@@ -22,6 +29,306 @@ import {
 } from "./validation.js";
 
 export const ordersRouter = Router();
+
+ordersRouter.post("/:id/checklist-changes", requireRoles("ADMINISTRATOR", "SUPERVISOR"), async (request, response, next) => {
+  try {
+    const staff = response.locals.staff;
+    if (!staff) {
+      response.status(401).json({ error: "Sign in to continue." });
+      return;
+    }
+
+    const input = checklistContentChangeSchema.parse(request.body);
+    const orderId = request.params.id;
+    if (typeof orderId !== "string") throw new NotFoundError("Order not found.");
+    const result = await prisma.$transaction(async (transaction) => {
+      const order = await lockOrder(transaction, orderId);
+      if (!order) throw new NotFoundError("Order not found.");
+      assertChecklistContentCanBeEdited(order);
+
+      switch (input.action.type) {
+        case "UPDATE_TASK_DETAIL": {
+          const task = await transaction.productionChecklistTask.findFirst({
+            where: {
+              id: input.action.taskId,
+              checklistStep: { orderId: order.id },
+            },
+            include: {
+              checklistStep: {
+                select: {
+                  id: true,
+                  stepCodeSnapshot: true,
+                  nameSnapshot: true,
+                  departmentNameSnapshot: true,
+                  scopeSnapshot: true,
+                },
+              },
+              physicalPane: { select: { identifier: true } },
+              physicalUnit: { select: { identifier: true } },
+              _count: { select: { scanEvents: true } },
+            },
+          });
+          if (!task) throw new NotFoundError("Checklist task not found.");
+          assertChecklistTaskIsUnstarted({
+            startedAt: task.startedAt,
+            status: task.status,
+            scanEventCount: task._count.scanEvents,
+          });
+          if (task.detailSnapshot === input.action.detailSnapshot) {
+            throw new ConflictError("The checklist task already has that detail.");
+          }
+
+          const targetIdentifier = task.physicalPane?.identifier ?? task.physicalUnit?.identifier ?? null;
+          const beforeSnapshot = {
+            taskId: task.id,
+            stepCodeSnapshot: task.checklistStep.stepCodeSnapshot,
+            stepName: task.checklistStep.nameSnapshot,
+            departmentName: task.checklistStep.departmentNameSnapshot,
+            targetIdentifier,
+            detailSnapshot: task.detailSnapshot,
+            status: task.status,
+          } satisfies Prisma.InputJsonObject;
+          const updatedTask = await transaction.productionChecklistTask.update({
+            where: { id: task.id },
+            data: { detailSnapshot: input.action.detailSnapshot },
+          });
+          const afterSnapshot = {
+            ...beforeSnapshot,
+            detailSnapshot: updatedTask.detailSnapshot,
+          } satisfies Prisma.InputJsonObject;
+          const change = await transaction.checklistContentChange.create({
+            data: {
+              orderId: order.id,
+              staffId: staff.id,
+              staffNameSnapshot: staff.displayName,
+              changeType: "TASK_UPDATED",
+              subjectId: task.id,
+              targetLabelSnapshot: targetIdentifier ?? task.checklistStep.nameSnapshot,
+              reason: input.reason,
+              beforeSnapshot,
+              afterSnapshot,
+            },
+            select: { id: true },
+          });
+          return change;
+        }
+
+        case "CHANGE_STEP_DEPARTMENT": {
+          const step = await transaction.orderChecklistStep.findFirst({
+            where: { id: input.action.stepId, orderId: order.id },
+            include: {
+              tasks: {
+                select: {
+                  startedAt: true,
+                  status: true,
+                  _count: { select: { scanEvents: true } },
+                },
+              },
+            },
+          });
+          if (!step) throw new NotFoundError("Checklist step not found.");
+          const department = await transaction.department.findUnique({
+            where: { id: input.action.departmentId },
+            select: { id: true, name: true },
+          });
+          if (!department) throw new NotFoundError("Department not found.");
+          if (step.departmentId === department.id) {
+            throw new ConflictError("The checklist step already uses that department.");
+          }
+          assertChecklistStepDepartmentCanBeChanged(step.tasks.map((task) => ({
+            startedAt: task.startedAt,
+            status: task.status,
+            scanEventCount: task._count.scanEvents,
+          })));
+
+          const beforeSnapshot = {
+            stepCodeSnapshot: step.stepCodeSnapshot,
+            stepName: step.nameSnapshot,
+            scope: step.scopeSnapshot,
+            departmentId: step.departmentId,
+            departmentName: step.departmentNameSnapshot,
+          } satisfies Prisma.InputJsonObject;
+          await transaction.orderChecklistStep.update({
+            where: { id: step.id },
+            data: {
+              departmentId: department.id,
+              departmentNameSnapshot: department.name,
+            },
+          });
+          const afterSnapshot = {
+            ...beforeSnapshot,
+            departmentId: department.id,
+            departmentName: department.name,
+          } satisfies Prisma.InputJsonObject;
+          const change = await transaction.checklistContentChange.create({
+            data: {
+              orderId: order.id,
+              staffId: staff.id,
+              staffNameSnapshot: staff.displayName,
+              changeType: "DEPARTMENT_CHANGED",
+              subjectId: step.id,
+              targetLabelSnapshot: step.nameSnapshot,
+              reason: input.reason,
+              beforeSnapshot,
+              afterSnapshot,
+            },
+            select: { id: true },
+          });
+          return change;
+        }
+
+        case "ADD_TASK": {
+          const step = await transaction.orderChecklistStep.findFirst({
+            where: { id: input.action.stepId, orderId: order.id },
+            select: {
+              id: true,
+              stepCodeSnapshot: true,
+              nameSnapshot: true,
+              scopeSnapshot: true,
+              departmentId: true,
+              departmentNameSnapshot: true,
+            },
+          });
+          if (!step) throw new NotFoundError("Checklist step not found.");
+          assertTargetMatchesChecklistScope(step.scopeSnapshot, input.action.targetKind);
+
+          let targetIdentifier: string;
+          let targetLabel: string;
+          let taskData: { physicalPaneId: string | null; physicalUnitId: string | null };
+          if (input.action.targetKind === "PANE") {
+            const pane = await transaction.physicalPane.findFirst({
+              where: {
+                id: input.action.targetId,
+                physicalUnit: { orderItem: { orderId: order.id } },
+              },
+              select: {
+                id: true,
+                identifier: true,
+                panePosition: true,
+                physicalUnit: {
+                  select: {
+                    unitNumber: true,
+                    orderItem: { select: { lineNumber: true } },
+                  },
+                },
+              },
+            });
+            if (!pane) throw new NotFoundError("Pane not found for this order.");
+            targetIdentifier = pane.identifier;
+            targetLabel = `Line ${pane.physicalUnit.orderItem.lineNumber} · Unit ${pane.physicalUnit.unitNumber} · Pane ${pane.panePosition}`;
+            taskData = { physicalPaneId: pane.id, physicalUnitId: null };
+          } else {
+            const unit = await transaction.physicalGlassUnit.findFirst({
+              where: {
+                id: input.action.targetId,
+                orderItem: { orderId: order.id },
+              },
+              select: {
+                id: true,
+                identifier: true,
+                unitNumber: true,
+                orderItem: { select: { lineNumber: true } },
+              },
+            });
+            if (!unit) throw new NotFoundError("Unit not found for this order.");
+            targetIdentifier = unit.identifier;
+            targetLabel = `Line ${unit.orderItem.lineNumber} · Unit ${unit.unitNumber}`;
+            taskData = { physicalPaneId: null, physicalUnitId: unit.id };
+          }
+
+          const task = await transaction.productionChecklistTask.create({
+            data: {
+              orderChecklistStepId: step.id,
+              ...taskData,
+              detailSnapshot: input.action.detailSnapshot ?? null,
+            },
+            select: { id: true, detailSnapshot: true, status: true },
+          });
+          const afterSnapshot = {
+            taskId: task.id,
+            stepCodeSnapshot: step.stepCodeSnapshot,
+            stepName: step.nameSnapshot,
+            departmentName: step.departmentNameSnapshot,
+            targetIdentifier,
+            detailSnapshot: task.detailSnapshot,
+            status: task.status,
+          } satisfies Prisma.InputJsonObject;
+          const change = await transaction.checklistContentChange.create({
+            data: {
+              orderId: order.id,
+              staffId: staff.id,
+              staffNameSnapshot: staff.displayName,
+              changeType: "TASK_ADDED",
+              subjectId: task.id,
+              targetLabelSnapshot: targetLabel,
+              reason: input.reason,
+              afterSnapshot,
+            },
+            select: { id: true },
+          });
+          return change;
+        }
+
+        case "REMOVE_TASK": {
+          const task = await transaction.productionChecklistTask.findFirst({
+            where: {
+              id: input.action.taskId,
+              checklistStep: { orderId: order.id },
+            },
+            include: {
+              checklistStep: {
+                select: {
+                  stepCodeSnapshot: true,
+                  nameSnapshot: true,
+                  departmentNameSnapshot: true,
+                },
+              },
+              physicalPane: { select: { identifier: true } },
+              physicalUnit: { select: { identifier: true } },
+              _count: { select: { scanEvents: true } },
+            },
+          });
+          if (!task) throw new NotFoundError("Checklist task not found.");
+          assertChecklistTaskIsUnstarted({
+            startedAt: task.startedAt,
+            status: task.status,
+            scanEventCount: task._count.scanEvents,
+          });
+
+          const targetIdentifier = task.physicalPane?.identifier ?? task.physicalUnit?.identifier ?? null;
+          const beforeSnapshot = {
+            taskId: task.id,
+            stepCodeSnapshot: task.checklistStep.stepCodeSnapshot,
+            stepName: task.checklistStep.nameSnapshot,
+            departmentName: task.checklistStep.departmentNameSnapshot,
+            targetIdentifier,
+            detailSnapshot: task.detailSnapshot,
+            status: task.status,
+          } satisfies Prisma.InputJsonObject;
+          await transaction.productionChecklistTask.delete({ where: { id: task.id } });
+          const change = await transaction.checklistContentChange.create({
+            data: {
+              orderId: order.id,
+              staffId: staff.id,
+              staffNameSnapshot: staff.displayName,
+              changeType: "TASK_REMOVED",
+              subjectId: task.id,
+              targetLabelSnapshot: targetIdentifier ?? task.checklistStep.nameSnapshot,
+              reason: input.reason,
+              beforeSnapshot,
+            },
+            select: { id: true },
+          });
+          return change;
+        }
+      }
+    });
+
+    response.status(201).json({ ok: true, changeId: result.id });
+  } catch (error) {
+    next(error);
+  }
+});
 
 ordersRouter.use((request, response, next) => {
   if (request.method === "GET") {
@@ -71,10 +378,25 @@ ordersRouter.get("/:id/physical-tracking", async (request, response, next) => {
             stepCodeSnapshot: true,
             nameSnapshot: true,
             scopeSnapshot: true,
+            departmentId: true,
             departmentNameSnapshot: true,
             delayTargetWorkdays: true,
             sortOrder: true,
             _count: { select: { tasks: true } },
+          },
+        },
+        checklistChanges: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            changeType: true,
+            subjectId: true,
+            targetLabelSnapshot: true,
+            reason: true,
+            staffNameSnapshot: true,
+            beforeSnapshot: true,
+            afterSnapshot: true,
+            createdAt: true,
           },
         },
       },
@@ -89,10 +411,15 @@ ordersRouter.get("/:id/physical-tracking", async (request, response, next) => {
     });
     response.json({
       items: order.items,
+      departments: await prisma.department.findMany({
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      }),
       checklistSteps: order.checklistSteps.map(({ _count, ...step }) => ({
         ...step,
         taskCount: _count.tasks,
       })),
+      checklistChanges: order.checklistChanges,
       canReorderChecklist: Boolean(order.releasedAt)
         && order.status !== "CANCELLED"
         && order.checklistSteps.length > 0
@@ -105,13 +432,25 @@ ordersRouter.get("/:id/physical-tracking", async (request, response, next) => {
 
 ordersRouter.put("/:id/checklist/order", async (request, response, next) => {
   try {
-    const { stepIds } = reorderChecklistSchema.parse(request.body);
+    const { stepIds, reason } = reorderChecklistSchema.parse(request.body);
+    const staff = response.locals.staff;
+    if (!staff) {
+      response.status(401).json({ error: "Sign in to continue." });
+      return;
+    }
     await prisma.$transaction(async (transaction) => {
       const order = await lockOrder(transaction, request.params.id);
       if (!order) throw new NotFoundError("Order not found.");
       const checklistSteps = await transaction.orderChecklistStep.findMany({
         where: { orderId: order.id },
-        select: { id: true, sortOrder: true, stepCodeSnapshot: true, scopeSnapshot: true },
+        select: {
+          id: true,
+          sortOrder: true,
+          stepCodeSnapshot: true,
+          nameSnapshot: true,
+          scopeSnapshot: true,
+          departmentNameSnapshot: true,
+        },
         orderBy: { sortOrder: "asc" },
       });
       const startedTask = await transaction.productionChecklistTask.findFirst({
@@ -128,6 +467,33 @@ ordersRouter.put("/:id/checklist/order", async (request, response, next) => {
         currentSteps: checklistSteps,
         requestedStepIds: stepIds,
       });
+      if (stepIds.every((id, index) => checklistSteps[index]?.id === id)) {
+        throw new ConflictError("The checklist workflow already has that order.");
+      }
+
+      const stepById = new Map(checklistSteps.map((step) => [step.id, step]));
+      const beforeSnapshot = {
+        steps: checklistSteps.map((step) => ({
+          stepId: step.id,
+          code: step.stepCodeSnapshot,
+          name: step.nameSnapshot,
+          scope: step.scopeSnapshot,
+          department: step.departmentNameSnapshot,
+        })),
+      } satisfies Prisma.InputJsonObject;
+      const afterSnapshot = {
+        steps: stepIds.map((id) => {
+          const step = stepById.get(id);
+          if (!step) throw new ConflictError("The checklist workflow contains an unknown step.");
+          return {
+            stepId: step.id,
+            code: step.stepCodeSnapshot,
+            name: step.nameSnapshot,
+            scope: step.scopeSnapshot,
+            department: step.departmentNameSnapshot,
+          };
+        }),
+      } satisfies Prisma.InputJsonObject;
 
       await transaction.orderChecklistStep.updateMany({
         where: { orderId: order.id },
@@ -139,6 +505,19 @@ ordersRouter.put("/:id/checklist/order", async (request, response, next) => {
           data: { sortOrder: index + 1 },
         });
       }
+      await transaction.checklistContentChange.create({
+        data: {
+          orderId: order.id,
+          staffId: staff.id,
+          staffNameSnapshot: staff.displayName,
+          changeType: "WORKFLOW_REORDERED",
+          subjectId: order.id,
+          targetLabelSnapshot: "Checklist workflow",
+          reason,
+          beforeSnapshot,
+          afterSnapshot,
+        },
+      });
     });
     response.json({ ok: true });
   } catch (error) {

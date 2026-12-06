@@ -9,6 +9,9 @@ import { StaffManager } from "./StaffManager";
 import { formatInches } from "./format-inches";
 import type {
   Customer,
+  ChecklistContentAction,
+  ChecklistContentChange,
+  Department,
   GlassCatalogEntry,
   GlassUnit,
   GlassUnitInput,
@@ -123,7 +126,9 @@ type PhysicalTrackingDisplayProps = {
   isLoading: boolean;
   hasLoaded: boolean;
   tracking: OrderItemPhysicalTracking | undefined;
+  canEditChecklist: boolean;
   onRetry: () => void;
+  onChecklistChange: (action: ChecklistContentAction, reason: string) => Promise<boolean>;
 };
 
 const noChecklistSteps: OrderChecklistStep[] = [];
@@ -140,7 +145,9 @@ function PhysicalTrackingDisplay({
   isLoading,
   hasLoaded,
   tracking,
+  canEditChecklist,
   onRetry,
+  onChecklistChange,
 }: PhysicalTrackingDisplayProps) {
   return (
     <section className="physical-tracking" aria-label={`Physical tracking for line ${lineNumber}`}>
@@ -153,11 +160,23 @@ function PhysicalTrackingDisplay({
         <ol className="physical-unit-list">
           {tracking.physicalUnits.map((unit) => <li className="physical-unit" key={unit.id}>
             <div className="physical-unit-heading"><strong>Unit {unit.unitNumber}</strong><code>{unit.identifier}</code></div>
-            {unit.checklistTasks.length > 0 && <ChecklistTaskList label="Unit checklist" tasks={unit.checklistTasks} />}
+            {unit.checklistTasks.length > 0 && <ChecklistTaskList
+              label="Unit checklist"
+              tasks={unit.checklistTasks}
+              targetLabel={`Line ${lineNumber} · Unit ${unit.unitNumber}`}
+              canEditChecklist={canEditChecklist}
+              onChecklistChange={onChecklistChange}
+            />}
             <ul className="physical-pane-list">
               {unit.panes.map((pane) => <li key={pane.id}>
                 <span>Pane {pane.panePosition}</span><code>{pane.identifier}</code>
-                {pane.checklistTasks.length > 0 && <ChecklistTaskList label="Pane checklist" tasks={pane.checklistTasks} />}
+                  {pane.checklistTasks.length > 0 && <ChecklistTaskList
+                    label="Pane checklist"
+                    tasks={pane.checklistTasks}
+                    targetLabel={`Line ${lineNumber} · Unit ${unit.unitNumber} · Pane ${pane.panePosition}`}
+                    canEditChecklist={canEditChecklist}
+                    onChecklistChange={onChecklistChange}
+                  />}
               </li>)}
             </ul>
           </li>)}
@@ -167,48 +186,166 @@ function PhysicalTrackingDisplay({
   );
 }
 
-function ChecklistTaskList({ label, tasks }: { label: string; tasks: ProductionChecklistTask[] }) {
+function ChecklistTaskList({
+  label,
+  tasks,
+  targetLabel,
+  canEditChecklist,
+  onChecklistChange,
+}: {
+  label: string;
+  tasks: ProductionChecklistTask[];
+  targetLabel: string;
+  canEditChecklist: boolean;
+  onChecklistChange: (action: ChecklistContentAction, reason: string) => Promise<boolean>;
+}) {
   return (
     <div className="checklist-task-group">
       <strong>{label}</strong>
       <ol className="physical-task-list">
-        {tasks.map((task) => <li key={task.id}>
-          <span>{task.checklistStep.nameSnapshot}{task.detailSnapshot ? ` — ${task.detailSnapshot}` : ""}</span>
-          <span className={`task-status ${task.status.toLowerCase().replaceAll("_", "-")}`}>{productionTaskStatusLabels[task.status]}</span>
-          <small>{task.checklistStep.departmentNameSnapshot} · {task.checklistStep.delayTargetWorkdays} workday target</small>
-          {task.scanEvents[0] && <small>Last updated by {task.scanEvents[0].staffNameSnapshot} · {new Date(task.scanEvents[0].createdAt).toLocaleString()}</small>}
-        </li>)}
+        {tasks.map((task) => <ChecklistTaskEditor
+          key={task.id}
+          task={task}
+          targetLabel={targetLabel}
+          canEditChecklist={canEditChecklist}
+          onChecklistChange={onChecklistChange}
+        />)}
       </ol>
     </div>
+  );
+}
+
+function ChecklistTaskEditor({
+  task,
+  targetLabel,
+  canEditChecklist,
+  onChecklistChange,
+}: {
+  task: ProductionChecklistTask;
+  targetLabel: string;
+  canEditChecklist: boolean;
+  onChecklistChange: (action: ChecklistContentAction, reason: string) => Promise<boolean>;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [detail, setDetail] = useState(task.detailSnapshot ?? "");
+  const [reason, setReason] = useState("");
+  const hasProductionActivity = Boolean(task.startedAt) || task.status !== "PENDING" || task.scanEvents.length > 0;
+
+  async function saveDetail() {
+    if (!reason.trim()) return;
+    if (await onChecklistChange({
+      type: "UPDATE_TASK_DETAIL",
+      taskId: task.id,
+      detailSnapshot: detail.trim() || null,
+    }, reason)) {
+      setReason("");
+      setIsEditing(false);
+    }
+  }
+
+  async function removeTask() {
+    if (!reason.trim() || !window.confirm("Remove this checklist task? The change will be recorded in the audit history.")) return;
+    if (await onChecklistChange({ type: "REMOVE_TASK", taskId: task.id }, reason)) {
+      setReason("");
+      setIsEditing(false);
+    }
+  }
+
+  return (
+    <li>
+      <span>{task.checklistStep.nameSnapshot}{task.detailSnapshot ? ` — ${task.detailSnapshot}` : ""}</span>
+      <span className={`task-status ${task.status.toLowerCase().replaceAll("_", "-")}`}>{productionTaskStatusLabels[task.status]}</span>
+      <small>{targetLabel} · {task.checklistStep.departmentNameSnapshot} · {task.checklistStep.delayTargetWorkdays} workday target</small>
+      {task.scanEvents[0] && <small>Last updated by {task.scanEvents[0].staffNameSnapshot} · {new Date(task.scanEvents[0].createdAt).toLocaleString()}</small>}
+      {canEditChecklist && <div className="checklist-task-edit">
+        {!isEditing ? (
+          <button className="edit-button" type="button" disabled={hasProductionActivity} onClick={() => setIsEditing(true)}>
+            Edit task
+          </button>
+        ) : (
+          <div className="checklist-edit-form">
+            {hasProductionActivity && <p className="form-hint">This task has production activity and is locked.</p>}
+            <label>Task details<input maxLength={500} value={detail} onChange={(event) => setDetail(event.target.value)} disabled={hasProductionActivity} /></label>
+            <label>Reason for change<textarea required maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+            <div className="checklist-edit-actions">
+              <button className="primary-button" type="button" disabled={hasProductionActivity || !reason.trim()} onClick={() => void saveDetail()}>Save detail</button>
+              <button className="secondary-button" type="button" disabled={hasProductionActivity || !reason.trim()} onClick={() => void removeTask()}>Remove task</button>
+              <button className="edit-button" type="button" onClick={() => { setIsEditing(false); setReason(""); setDetail(task.detailSnapshot ?? ""); }}>Cancel</button>
+            </div>
+          </div>
+        )}
+      </div>}
+    </li>
   );
 }
 
 type OrderChecklistEditorProps = {
   orderNumber: number;
   steps: OrderChecklistStep[];
+  items: OrderItemPhysicalTracking[];
+  departments: Department[];
+  changes: ChecklistContentChange[];
   isLoading: boolean;
   canReorder: boolean;
   isAdministrator: boolean;
+  canEditContent: boolean;
+  isCancelled: boolean;
   isSaving: boolean;
-  onSave: (stepIds: string[]) => Promise<boolean>;
+  isContentSaving: boolean;
+  onSave: (stepIds: string[], reason: string) => Promise<boolean>;
+  onContentChange: (action: ChecklistContentAction, reason: string) => Promise<boolean>;
 };
 
 function OrderChecklistEditor({
   orderNumber,
   steps,
+  items,
+  departments,
+  changes,
   isLoading,
   canReorder,
   isAdministrator,
+  canEditContent,
+  isCancelled,
   isSaving,
+  isContentSaving,
   onSave,
+  onContentChange,
 }: OrderChecklistEditorProps) {
   const [orderedIds, setOrderedIds] = useState(() => steps.map(({ id }) => id));
   const [isEditing, setIsEditing] = useState(false);
+  const [reorderReason, setReorderReason] = useState("");
+  const [editingDepartmentStepId, setEditingDepartmentStepId] = useState("");
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState("");
+  const [departmentReason, setDepartmentReason] = useState("");
+  const [addStepId, setAddStepId] = useState("");
+  const [addTargetId, setAddTargetId] = useState("");
+  const [addDetail, setAddDetail] = useState("");
+  const [addReason, setAddReason] = useState("");
 
   useEffect(() => {
     setOrderedIds(steps.map(({ id }) => id));
     setIsEditing(false);
   }, [steps]);
+
+  const targets = items.flatMap((item) => item.physicalUnits.flatMap((unit) => [
+    { id: unit.id, kind: "UNIT" as const, label: `Line ${item.lineNumber} · Unit ${unit.unitNumber} · ${unit.identifier}` },
+    ...unit.panes.map((pane) => ({
+      id: pane.id,
+      kind: "PANE" as const,
+      label: `Line ${item.lineNumber} · Unit ${unit.unitNumber} · Pane ${pane.panePosition} · ${pane.identifier}`,
+    })),
+  ]));
+  const selectedAddStep = steps.find((step) => step.id === addStepId);
+  const addTargets = targets.filter((target) => target.kind === selectedAddStep?.scopeSnapshot);
+
+  function hasProductionActivity(stepSortOrder: number) {
+    return items.some((item) => item.physicalUnits.some((unit) => [
+      ...unit.checklistTasks,
+      ...unit.panes.flatMap((pane) => pane.checklistTasks),
+    ].some((task) => task.checklistStep.sortOrder === stepSortOrder
+      && (task.startedAt !== null || task.status !== "PENDING" || task.scanEvents.length > 0))));
+  }
 
   const orderedSteps = orderedIds
     .map((id) => steps.find((step) => step.id === id))
@@ -239,11 +376,64 @@ function OrderChecklistEditor({
   function cancelEditing() {
     setOrderedIds(steps.map(({ id }) => id));
     setIsEditing(false);
+    setReorderReason("");
   }
 
   async function saveChanges() {
-    if (!hasChanges || isSaving) return;
-    if (await onSave(orderedIds)) setIsEditing(false);
+    if (!hasChanges || !reorderReason.trim() || isSaving) return;
+    if (await onSave(orderedIds, reorderReason)) {
+      setIsEditing(false);
+      setReorderReason("");
+    }
+  }
+
+  async function saveDepartmentChange(step: OrderChecklistStep) {
+    if (!selectedDepartmentId || !departmentReason.trim() || isContentSaving) return;
+    if (await onContentChange({
+      type: "CHANGE_STEP_DEPARTMENT",
+      stepId: step.id,
+      departmentId: selectedDepartmentId,
+    }, departmentReason)) {
+      setEditingDepartmentStepId("");
+      setDepartmentReason("");
+    }
+  }
+
+  async function addTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedAddStep || !addTargetId || !addReason.trim() || isContentSaving) return;
+    if (await onContentChange({
+      type: "ADD_TASK",
+      stepId: selectedAddStep.id,
+      targetKind: selectedAddStep.scopeSnapshot,
+      targetId: addTargetId,
+      detailSnapshot: addDetail.trim(),
+    }, addReason)) {
+      setAddTargetId("");
+      setAddDetail("");
+      setAddReason("");
+    }
+  }
+
+  function changeLabel(change: ChecklistContentChange) {
+    const before = change.beforeSnapshot;
+    const after = change.afterSnapshot;
+    if (change.changeType === "WORKFLOW_REORDERED") {
+      const names = (snapshot: ChecklistContentChange["beforeSnapshot"]) => Array.isArray(snapshot?.steps)
+        ? snapshot.steps.map((step) => typeof step === "object" && step !== null && "name" in step ? String(step.name) : "").join(" → ")
+        : "";
+      return `Workflow order: ${names(before)} → ${names(after)}`;
+    }
+    if (change.changeType === "DEPARTMENT_CHANGED") {
+      return `Department: ${String(before?.departmentName ?? "—")} → ${String(after?.departmentName ?? "—")}`;
+    }
+    if (change.changeType === "TASK_UPDATED") {
+      return `Task details: ${String(before?.detailSnapshot || "No details")} → ${String(after?.detailSnapshot || "No details")}`;
+    }
+    if (change.changeType === "TASK_ADDED") {
+      return `Task added${after?.detailSnapshot ? `: ${String(after.detailSnapshot)}` : ""}`;
+    }
+    return `Task removed${before?.detailSnapshot ? `: ${String(before.detailSnapshot)}` : ""}`;
   }
 
   return (
@@ -256,11 +446,35 @@ function OrderChecklistEditor({
         <p className="form-hint">No generated checklist steps were found for this released order.</p>
       ) : (
         <>
-          <p className="form-hint">Step defaults are saved with this order. Reorder before production starts; pane work stays before unit assembly and lamination stays before insulation. Steps cannot be added or removed here.</p>
+          <p className="form-hint">Reorder workflow steps before production starts; pane work stays before unit assembly and lamination stays before insulation. Checklist tasks can be added or removed without changing workflow order.</p>
           <ol className="checklist-order-list">
             {orderedSteps.map((step, index) => <li key={step.id}>
               <span className="checklist-order-number">{index + 1}</span>
-              <span className="checklist-order-label"><strong>{step.nameSnapshot}</strong><small>{step.scopeSnapshot === "PANE" ? "Pane" : "Unit"} work · {step.departmentNameSnapshot} · {step.taskCount} task{step.taskCount === 1 ? "" : "s"}</small></span>
+              <div className="checklist-order-label">
+                <strong>{step.nameSnapshot}</strong>
+                <small>{step.scopeSnapshot === "PANE" ? "Pane" : "Unit"} work · {step.departmentNameSnapshot} · {step.taskCount} task{step.taskCount === 1 ? "" : "s"}</small>
+                {canEditContent && !isCancelled && <div className="checklist-department-editor">
+                  {editingDepartmentStepId === step.id ? (
+                    <>
+                      <label>Department
+                        <select value={selectedDepartmentId} onChange={(event) => setSelectedDepartmentId(event.target.value)}>
+                          {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+                        </select>
+                      </label>
+                      <label>Reason<textarea required maxLength={1000} value={departmentReason} onChange={(event) => setDepartmentReason(event.target.value)} /></label>
+                      <span className="checklist-edit-actions">
+                        <button className="primary-button" type="button" disabled={isContentSaving || !departmentReason.trim()} onClick={() => void saveDepartmentChange(step)}>Save department</button>
+                        <button className="edit-button" type="button" onClick={() => { setEditingDepartmentStepId(""); setDepartmentReason(""); }}>Cancel</button>
+                      </span>
+                    </>
+                  ) : <button className="edit-button" type="button" disabled={hasProductionActivity(step.sortOrder)} onClick={() => {
+                    setEditingDepartmentStepId(step.id);
+                    setSelectedDepartmentId(step.departmentId);
+                    setDepartmentReason("");
+                  }}>Change department</button>}
+                  {hasProductionActivity(step.sortOrder) && <small>Department is locked after work starts.</small>}
+                </div>}
+              </div>
               {isEditing && isAdministrator && <span className="checklist-order-controls">
                 <button className="edit-button" type="button" aria-label={`Move ${step.nameSnapshot} up`} disabled={!canReorder || isSaving || !canMoveStep(index, -1)} onClick={() => moveStep(index, -1)}>↑</button>
                 <button className="edit-button" type="button" aria-label={`Move ${step.nameSnapshot} down`} disabled={!canReorder || isSaving || !canMoveStep(index, 1)} onClick={() => moveStep(index, 1)}>↓</button>
@@ -271,7 +485,8 @@ function OrderChecklistEditor({
           {isAdministrator && (canReorder || isEditing) && <div className="item-edit-actions">
             {isEditing ? (
               <>
-                {hasChanges && <button className="primary-button" type="button" disabled={!canReorder || isSaving} onClick={() => void saveChanges()}>
+                <label className="checklist-reorder-reason">Reason for workflow change<textarea required maxLength={1000} value={reorderReason} onChange={(event) => setReorderReason(event.target.value)} /></label>
+                {hasChanges && <button className="primary-button" type="button" disabled={!canReorder || isSaving || !reorderReason.trim()} onClick={() => void saveChanges()}>
                   {isSaving ? "Saving workflow…" : "Save workflow order"}
                 </button>}
                 <button className="secondary-button" type="button" disabled={isSaving} onClick={cancelEditing}>Cancel</button>
@@ -282,6 +497,33 @@ function OrderChecklistEditor({
           </div>}
         </>
       )}
+      {canEditContent && !isLoading && !isCancelled && steps.length > 0 && <form className="checklist-add-task form-stack" onSubmit={(event) => void addTask(event)}>
+        <h5>Add a checklist task</h5>
+        <label>Workflow step<select required value={addStepId} onChange={(event) => { setAddStepId(event.target.value); setAddTargetId(""); }}>
+          <option value="">Select a step</option>
+          {steps.map((step) => <option key={step.id} value={step.id}>{step.nameSnapshot} ({step.scopeSnapshot.toLowerCase()})</option>)}
+        </select></label>
+        <label>Pane or unit<select required value={addTargetId} onChange={(event) => setAddTargetId(event.target.value)} disabled={!selectedAddStep}>
+          <option value="">Select a {selectedAddStep?.scopeSnapshot.toLowerCase() ?? "target"}</option>
+          {addTargets.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}
+        </select></label>
+        <label>Task details<input maxLength={500} value={addDetail} onChange={(event) => setAddDetail(event.target.value)} /></label>
+        <label>Reason for adding the task<textarea required maxLength={1000} value={addReason} onChange={(event) => setAddReason(event.target.value)} /></label>
+        <button className="primary-button" type="submit" disabled={isContentSaving || !selectedAddStep || !addTargetId || !addReason.trim()}>
+          {isContentSaving ? "Saving checklist…" : "Add task"}
+        </button>
+      </form>}
+      {canEditContent && isCancelled && <p className="form-hint">Checklist content is locked for cancelled orders.</p>}
+      {changes.length > 0 && <section className="checklist-audit" aria-label="Checklist change history">
+        <h5>Checklist change history</h5>
+        <ol>
+          {changes.map((change) => <li key={change.id}>
+            <strong>{change.targetLabelSnapshot} · {changeLabel(change)}</strong>
+            <span>{change.staffNameSnapshot} · {new Date(change.createdAt).toLocaleString()}</span>
+            <small>Reason: {change.reason}</small>
+          </li>)}
+        </ol>
+      </section>}
     </section>
   );
 }
@@ -419,6 +661,7 @@ export default function App() {
   const [editingOrderItem, setEditingOrderItem] = useState<OrderItemEditDraft | null>(null);
   const [customerForm, setCustomerForm] = useState<CustomerForm>(emptyCustomer);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const [customerFormOpen, setCustomerFormOpen] = useState(false);
   const [editingSpecDraftIndex, setEditingSpecDraftIndex] = useState<number | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [billingSnapshot, setBillingSnapshot] = useState(customerAddress(undefined, "billing"));
@@ -435,6 +678,7 @@ export default function App() {
   const [releasingOrderId, setReleasingOrderId] = useState<string | null>(null);
   const [loadingTrackingOrderId, setLoadingTrackingOrderId] = useState<string | null>(null);
   const [savingChecklistOrderId, setSavingChecklistOrderId] = useState<string | null>(null);
+  const [savingChecklistContentOrderId, setSavingChecklistContentOrderId] = useState<string | null>(null);
   const [latestScanUpdate, setLatestScanUpdate] = useState<{ orderId: string; sequence: number } | null>(null);
   const [scanConnectionVersion, setScanConnectionVersion] = useState(0);
   const [scanStreamConnected, setScanStreamConnected] = useState(false);
@@ -487,12 +731,12 @@ export default function App() {
     }
   }
 
-  async function saveChecklistOrder(orderId: string, stepIds: string[]): Promise<boolean> {
+  async function saveChecklistOrder(orderId: string, stepIds: string[], reason: string): Promise<boolean> {
     setSavingChecklistOrderId(orderId);
     setError("");
     setNotice("");
     try {
-      await api.reorderOrderChecklist(orderId, stepIds);
+      await api.reorderOrderChecklist(orderId, stepIds, reason);
       const tracking = await api.orderPhysicalTracking(orderId);
       setPhysicalTrackingByOrder((current) => ({ ...current, [orderId]: tracking }));
       const order = orders.find(({ id }) => id === orderId);
@@ -503,6 +747,36 @@ export default function App() {
       return false;
     } finally {
       setSavingChecklistOrderId((current) => current === orderId ? null : current);
+    }
+  }
+
+  async function saveChecklistContentChange(
+    orderId: string,
+    action: ChecklistContentAction,
+    reason: string,
+  ): Promise<boolean> {
+    setSavingChecklistContentOrderId(orderId);
+    setError("");
+    setNotice("");
+    try {
+      await api.recordChecklistContentChange(orderId, { action, reason });
+      const tracking = await api.orderPhysicalTracking(orderId);
+      setPhysicalTrackingByOrder((current) => ({ ...current, [orderId]: tracking }));
+      const order = orders.find(({ id }) => id === orderId);
+      const actionLabel = action.type === "ADD_TASK"
+        ? "task added"
+        : action.type === "REMOVE_TASK"
+          ? "task removed"
+          : action.type === "CHANGE_STEP_DEPARTMENT"
+            ? "checklist department updated"
+            : "task details updated";
+      setNotice(order ? `Order #${order.orderNumber} ${actionLabel}.` : `Checklist ${actionLabel}.`);
+      return true;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update checklist content.");
+      return false;
+    } finally {
+      setSavingChecklistContentOrderId((current) => current === orderId ? null : current);
     }
   }
 
@@ -650,6 +924,7 @@ export default function App() {
   }
 
   function editCustomer(customer: Customer) {
+    setCustomerFormOpen(true);
     setEditingCustomerId(customer.id);
     setCustomerForm({
       legalName: customer.legalName,
@@ -850,7 +1125,7 @@ export default function App() {
             />
           ) : activeView === "catalogs" ? (
             <GlassCatalogManager entries={glassCatalogs} onChanged={() => void refresh()} />
-          ) : <div className="workspace-grid">
+          ) : <div className={`workspace-grid${isAdministrator ? " admin-workspace" : ""}`}>
             <section className="panel orders-panel">
               <div className="panel-heading">
                 <div><p className="eyebrow">ORDER REGISTER</p><h2>Recent orders</h2></div>
@@ -861,12 +1136,16 @@ export default function App() {
               ) : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>ORDER</th><th>CUSTOMER</th><th>CREATED</th><th>DUE</th><th>STATUS</th><th className="align-right">TOTAL</th><th>DETAILS</th></tr></thead>
+                    <thead><tr><th>ORDER</th><th>CUSTOMER</th><th>GLASS / DESCRIPTION</th><th>CREATED</th><th>DUE</th><th>STATUS</th><th className="align-right">TOTAL</th><th>DETAILS</th></tr></thead>
                     <tbody>{orders.map((order) => (
                       <Fragment key={order.id}>
                         <tr>
                           <td><strong className="order-number">#{order.orderNumber}</strong><span className="line-count">{order.items.length} line{order.items.length === 1 ? "" : "s"}</span></td>
                           <td>{order.customer.legalName}</td>
+                          <td className="order-glass-cell" title={order.items.map((item) => `Line ${item.lineNumber}: ${item.description}`).join(" · ")}>
+                            {order.items.slice(0, 2).map((item) => <span className="order-glass-summary" key={item.id}>{item.description}</span>)}
+                            {order.items.length > 2 && <span className="line-count">+ {order.items.length - 2} more lines</span>}
+                          </td>
                           <td>{new Date(order.createdAt).toLocaleDateString()}</td>
                           <td>{order.dueDate ? new Date(`${order.dueDate}T00:00:00`).toLocaleDateString() : <span className="muted">—</span>}</td>
                           <td>{isAdministrator ? <select className={`status-select ${order.status.toLowerCase()}`} aria-label={`Order ${order.orderNumber} status`} value={order.status} disabled={Boolean(order.releasedAt && order.status === "CANCELLED")} onChange={(event) => void changeOrderStatus(order, event.target.value as Order["status"])}>
@@ -877,7 +1156,7 @@ export default function App() {
                           <td className="align-right">{formatCurrency(order.totalPrice)}</td>
                           <td><button className="edit-button" type="button" aria-expanded={expandedOrderId === order.id} onClick={() => toggleOrderDetails(order)}>{expandedOrderId === order.id ? "Hide" : "Items"}</button></td>
                         </tr>
-                        {expandedOrderId === order.id && <tr key={`${order.id}-details`} className="order-detail-row"><td colSpan={7}>
+                        {expandedOrderId === order.id && <tr key={`${order.id}-details`} className="order-detail-row"><td colSpan={8}>
                           <div className="order-items-detail">
                             {!isAdministrator ? (
                               order.releasedAt ? <div className="release-info" role="status">
@@ -904,11 +1183,18 @@ export default function App() {
                             {order.releasedAt && <OrderChecklistEditor
                               orderNumber={order.orderNumber}
                               steps={physicalTrackingByOrder[order.id]?.checklistSteps ?? noChecklistSteps}
+                              items={physicalTrackingByOrder[order.id]?.items ?? []}
+                              departments={physicalTrackingByOrder[order.id]?.departments ?? []}
+                              changes={physicalTrackingByOrder[order.id]?.checklistChanges ?? []}
                               isLoading={loadingTrackingOrderId === order.id}
                               canReorder={Boolean(physicalTrackingByOrder[order.id]?.canReorderChecklist) && order.status !== "CANCELLED"}
                               isAdministrator={isAdministrator}
+                              canEditContent={canManageStaff}
+                              isCancelled={order.status === "CANCELLED"}
                               isSaving={savingChecklistOrderId === order.id}
-                              onSave={(stepIds) => saveChecklistOrder(order.id, stepIds)}
+                              isContentSaving={savingChecklistContentOrderId === order.id}
+                              onSave={(stepIds, reason) => saveChecklistOrder(order.id, stepIds, reason)}
+                              onContentChange={(action, reason) => saveChecklistContentChange(order.id, action, reason)}
                             />}
                             {order.items.map((item) => <section className="order-item-detail" key={item.id}>
                             <div className="item-detail-heading">
@@ -947,7 +1233,9 @@ export default function App() {
                               isLoading={loadingTrackingOrderId === order.id}
                               hasLoaded={physicalTrackingByOrder[order.id] !== undefined}
                               tracking={physicalTrackingByOrder[order.id]?.items.find((entry) => entry.id === item.id)}
+                              canEditChecklist={canManageStaff && order.status !== "CANCELLED"}
                               onRetry={() => void loadPhysicalTracking(order.id)}
+                              onChecklistChange={(action, reason) => saveChecklistContentChange(order.id, action, reason)}
                             />}
                             {isAdministrator && editingSpecItemId === item.id && <GlassUnitEditor orderItemId={item.id} unit={item.glassUnit} catalogs={glassCatalogs} onSaved={() => void refresh()} />}
                           </section>)}
@@ -960,8 +1248,9 @@ export default function App() {
               )}
             </section>
 
-            {isAdministrator && <section className="panel create-order-panel">
-              <div className="panel-heading"><div><p className="eyebrow">NEW RECORD</p><h2>Create an order</h2></div><span className="panel-step">01</span></div>
+            {isAdministrator && <details className="panel create-order-panel">
+              <summary className="panel-heading collapsible-panel-summary"><div><p className="eyebrow">NEW RECORD</p><h2>Create an order</h2></div><span className="panel-step">01</span></summary>
+              <div className="create-order-content">
               {customers.length === 0 ? (
                 <div className="empty-inline">Add a customer first to create an order.</div>
               ) : (
@@ -1021,10 +1310,15 @@ export default function App() {
                   <button className="primary-button" disabled={savingOrder || !selectedCustomerId || !specificationsComplete}>{savingOrder ? "Creating order…" : "Create order"}<span>→</span></button>
                 </form>
               )}
-            </section>}
+              </div>
+            </details>}
 
-            {isAdministrator && <section className="panel customer-panel">
-              <div className="panel-heading"><div><p className="eyebrow">CUSTOMER DIRECTORY</p><h2>Add a customer</h2></div><span className="panel-step">02</span></div>
+            {isAdministrator && <details
+              className="panel customer-panel"
+              open={customerFormOpen}
+              onToggle={(event) => setCustomerFormOpen(event.currentTarget.open)}
+            >
+              <summary className="panel-heading collapsible-panel-summary"><div><p className="eyebrow">CUSTOMER DIRECTORY</p><h2>{editingCustomerId ? "Edit customer" : "Add a customer"}</h2></div><span className="panel-step">02</span></summary>
               <form onSubmit={submitCustomer} className="form-stack">
                 <label>Company legal name<input required maxLength={200} value={customerForm.legalName} onChange={(event) => setCustomerForm({ ...customerForm, legalName: event.target.value })} placeholder="Company, Inc." /></label>
                 <div className="line-fields">
@@ -1049,7 +1343,7 @@ export default function App() {
                   {editingCustomerId && <button type="button" className="secondary-button" onClick={() => { setEditingCustomerId(null); setCustomerForm(emptyCustomer); }}>Cancel edit</button>}
                 </div>
               </form>
-            </section>}
+            </details>}
 
             <section className="panel directory-panel">
               <div className="panel-heading"><div><p className="eyebrow">SAVED ACCOUNTS</p><h2>Customers</h2></div><span className="count-pill">{customers.length}</span></div>

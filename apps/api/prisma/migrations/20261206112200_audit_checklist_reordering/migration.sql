@@ -1,0 +1,1 @@
+ALTER TYPE "ChecklistContentChangeType" ADD VALUE 'WORKFLOW_REORDERED';
