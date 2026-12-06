@@ -159,6 +159,12 @@ export type OrderItem = {
   glassUnit: GlassUnit | null;
 };
 
+export type ProductionReadiness = {
+  status: "CANCELLED" | "NOT_RELEASED" | "CHECKLIST_UNAVAILABLE" | "INCOMPLETE" | "READY_TO_SHIP";
+  totalTasks: number;
+  completedTasks: number;
+};
+
 export type PhysicalPaneTracking = {
   id: string;
   panePosition: number;
@@ -291,6 +297,7 @@ export type Order = {
   dueDate: string | null;
   createdAt: string;
   totalPrice: string;
+  productionReadiness: ProductionReadiness;
   customer: Customer;
   items: OrderItem[];
 };

@@ -372,3 +372,21 @@ This file records agent-assisted work and the related user verification for this
   - Migration: None
   - Commit or tag: None
   - Pull request: None
+
+## Issue #028 — Overall Production Readiness (GitHub #30)
+
+- Date: 2026-12-06
+- Agent: GitHub Copilot
+- Work completed: Added a derived production-readiness summary to order API responses and the order register. An order is marked Ready to ship only when it is released, has a generated checklist, and every pane/unit production task is READY. Incomplete work shows completed/total task counts; unreleased, cancelled, and released orders with no checklist are clearly distinguished. Readiness refreshes after production scans, SSE reconnection, and checklist task additions/removals.
+- User decision: Production readiness is complete before packing begins; packing/shipping remains outside issue #30.
+- Tests or checks run: All 69 API tests passed; API and web production builds passed; `git diff --check` passed. A read-only local database query verified the checklist aggregation and serialized readiness output.
+- User verification: Pending.
+- Follow-up:
+  - Verify readiness badges and live updates with signed-in users and completed/incomplete checklists.
+  - Commit, push, and open a PR when requested.
+- Related Work:
+  - Issue: #30 — Show overall readiness (Production Workflow milestone)
+  - Branch: `feature/issue-30-overall-readiness`
+  - Migration: None
+  - Commit or tag: None
+  - Pull request: None

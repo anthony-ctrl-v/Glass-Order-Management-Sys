@@ -96,6 +96,7 @@ export const api = {
   updateCustomer: (id: string, body: unknown) =>
     request<Customer>(`/customers/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   orders: () => request<Order[]>("/orders"),
+  order: (id: string) => request<Order>(`/orders/${id}`),
   orderPhysicalTracking: (id: string) =>
     request<OrderPhysicalTracking>(`/orders/${id}/physical-tracking`),
   reorderOrderChecklist: (id: string, stepIds: string[], reason: string) =>
