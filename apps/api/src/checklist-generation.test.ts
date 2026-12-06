@@ -17,6 +17,7 @@ const configuredSteps = [
   { id: "custom-unit", code: "CUSTOM_PACKING", name: "Packing", sortOrder: 10 },
 ].map((step) => ({
   ...step,
+  paneHeatTreatment: null,
   delayTargetWorkdays: 2,
   defaultDepartment: department,
 }));
@@ -153,4 +154,75 @@ test("fails release generation if a required production step is missing", () => 
     ),
     (error: unknown) => error instanceof ConflictError && error.message.includes("CUTTING"),
   );
+});
+
+test("generates one heat-treatment alternative for matching panes", () => {
+  const steps = [
+    { ...configuredSteps[0]!, id: "cut", code: "CUTTING", name: "Cutting", sortOrder: 1 },
+    {
+      ...configuredSteps[1]!,
+      id: "tempering",
+      code: "CUSTOM_TEMPERING",
+      name: "Tempering",
+      paneHeatTreatment: "TEMPERED" as const,
+      sortOrder: 2,
+    },
+    {
+      ...configuredSteps[2]!,
+      id: "heat-strength",
+      code: "HEAT_TREATMENT",
+      name: "Heat Strength",
+      paneHeatTreatment: "HEAT_STRENGTHENED" as const,
+      sortOrder: 3,
+    },
+  ];
+  const specifications = (heatTreatments: ["TEMPERED" | "HEAT_STRENGTHENED", "TEMPERED" | "HEAT_STRENGTHENED"]) => [{
+    id: "item-heat",
+    glassUnit: {
+      ...orderItems[0]!.glassUnit!,
+      panes: orderItems[0]!.glassUnit!.panes.map((pane, index) => ({
+        ...pane,
+        heatTreatment: heatTreatments[index]!,
+      })),
+    },
+  }];
+  const units = [{
+    ...physicalUnits[0]!,
+    orderItemId: "item-heat",
+  }];
+
+  const tempered = buildChecklistForOrder(steps, specifications(["TEMPERED", "TEMPERED"]), units);
+  assert.deepEqual(tempered.steps.map(({ nameSnapshot }) => nameSnapshot), ["Cutting", "Tempering"]);
+  assert.equal(tempered.tasks.filter(({ productionStepTypeId }) => productionStepTypeId === "tempering").length, 2);
+
+  const strengthened = buildChecklistForOrder(steps, specifications(["HEAT_STRENGTHENED", "HEAT_STRENGTHENED"]), units);
+  assert.deepEqual(strengthened.steps.map(({ nameSnapshot }) => nameSnapshot), ["Cutting", "Heat Strength"]);
+  assert.equal(strengthened.tasks.filter(({ productionStepTypeId }) => productionStepTypeId === "heat-strength").length, 2);
+
+  const mixed = buildChecklistForOrder(steps, specifications(["TEMPERED", "HEAT_STRENGTHENED"]), units);
+  assert.deepEqual(mixed.steps.map(({ nameSnapshot }) => nameSnapshot), ["Cutting", "Tempering", "Heat Strength"]);
+  assert.deepEqual(mixed.tasks.filter(({ productionStepTypeId }) => productionStepTypeId !== "cut")
+    .map(({ productionStepTypeId, physicalPaneId }) => ({ productionStepTypeId, physicalPaneId })), [
+    { productionStepTypeId: "tempering", physicalPaneId: "physical-pane-1" },
+    { productionStepTypeId: "heat-strength", physicalPaneId: "physical-pane-2" },
+  ]);
+});
+
+test("lets a generic heat-treatment step handle pane treatments without a specific step", () => {
+  const genericSteps = configuredSteps.filter(({ code }) => code === "CUTTING" || code === "HEAT_TREATMENT");
+  const itemWithBothTreatments = {
+    ...orderItems[0]!,
+    glassUnit: {
+      ...orderItems[0]!.glassUnit!,
+      panes: orderItems[0]!.glassUnit!.panes.map((pane, index) => ({
+        ...pane,
+        heatTreatment: index === 0 ? "TEMPERED" : "HEAT_STRENGTHENED",
+      })),
+    },
+  };
+  const checklist = buildChecklistForOrder(genericSteps, [itemWithBothTreatments], physicalUnits);
+
+  assert.deepEqual(checklist.steps.map(({ nameSnapshot }) => nameSnapshot), ["Cutting", "Heat treatment"]);
+  assert.deepEqual(checklist.tasks.filter(({ productionStepTypeId }) => productionStepTypeId === "heat")
+    .map(({ detailSnapshot }) => detailSnapshot), ["tempered", "heat strengthened"]);
 });

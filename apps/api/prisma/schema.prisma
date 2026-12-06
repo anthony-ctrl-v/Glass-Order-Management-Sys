@@ -34,6 +34,11 @@ enum PaneHeatTreatment {
   HEAT_STRENGTHENED
 }
 
+enum ProductionStepHeatTreatment {
+  TEMPERED
+  HEAT_STRENGTHENED
+}
+
 enum SurfaceSide {
   A
   B
@@ -58,6 +63,14 @@ enum ProductionScanAction {
   IN_PROGRESS
   READY
   STAGED_FOR_NEXT_DEPARTMENT
+}
+
+enum ChecklistContentChangeType {
+  TASK_UPDATED
+  TASK_ADDED
+  TASK_REMOVED
+  DEPARTMENT_CHANGED
+  WORKFLOW_REORDERED
 }
 
 enum StaffRole {
@@ -105,11 +118,11 @@ model CustomerContact {
 }
 
 model Order {
-  id                   String               @id @default(cuid())
-  orderNumber          Int                  @unique @default(autoincrement())
+  id                   String                   @id @default(cuid())
+  orderNumber          Int                      @unique @default(autoincrement())
   customerId           String
-  dueDate              DateTime?            @db.Date
-  status               OrderStatus          @default(OPEN)
+  dueDate              DateTime?                @db.Date
+  status               OrderStatus              @default(OPEN)
   releasedAt           DateTime?
   billingAddressLine1  String?
   billingAddressLine2  String?
@@ -126,11 +139,12 @@ model Order {
   shippingContactName  String?
   shippingContactPhone String?
   shippingContactEmail String?
-  customer             Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer             Customer                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
   items                OrderItem[]
   checklistSteps       OrderChecklistStep[]
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime             @updatedAt
+  checklistChanges     ChecklistContentChange[]
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
 
   @@index([customerId, createdAt])
   @@index([status, dueDate])
@@ -312,17 +326,18 @@ model InsulatingCavity {
 }
 
 model Staff {
-  id                    String                @id @default(cuid())
-  username              String                @unique
+  id                    String                   @id @default(cuid())
+  username              String                   @unique
   displayName           String
   passwordHash          String
-  role                  StaffRole             @default(PRODUCTION_STAFF)
-  active                Boolean               @default(true)
+  role                  StaffRole                @default(PRODUCTION_STAFF)
+  active                Boolean                  @default(true)
   sessions              StaffSession[]
   departmentAssignments StaffDepartment[]
   scanEvents            ProductionScanEvent[]
-  createdAt             DateTime              @default(now())
-  updatedAt             DateTime              @updatedAt
+  checklistChanges      ChecklistContentChange[]
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
 }
 
 model StaffSession {
@@ -359,16 +374,17 @@ model StaffDepartment {
 }
 
 model ProductionStepType {
-  id                  String               @id @default(cuid())
-  code                String               @unique
-  name                String               @unique
+  id                  String                       @id @default(cuid())
+  code                String                       @unique
+  name                String                       @unique
+  paneHeatTreatment   ProductionStepHeatTreatment? @unique
   defaultDepartmentId String
-  sortOrder           Int                  @default(0)
-  delayTargetWorkdays Int                  @default(1)
-  defaultDepartment   Department           @relation(fields: [defaultDepartmentId], references: [id], onDelete: Restrict)
+  sortOrder           Int                          @default(0)
+  delayTargetWorkdays Int                          @default(1)
+  defaultDepartment   Department                   @relation(fields: [defaultDepartmentId], references: [id], onDelete: Restrict)
   checklistSteps      OrderChecklistStep[]
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
 }
 
 model OrderChecklistStep {
@@ -423,5 +439,24 @@ model ProductionScanEvent {
   staff             Staff                   @relation(fields: [staffId], references: [id], onDelete: Restrict)
 
   @@index([taskId, createdAt])
+  @@index([staffId, createdAt])
+}
+
+model ChecklistContentChange {
+  id                  String                     @id @default(cuid())
+  orderId             String
+  staffId             String
+  staffNameSnapshot   String
+  changeType          ChecklistContentChangeType
+  subjectId           String
+  targetLabelSnapshot String
+  reason              String
+  beforeSnapshot      Json?
+  afterSnapshot       Json?
+  order               Order                      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  staff               Staff                      @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  createdAt           DateTime                   @default(now())
+
+  @@index([orderId, createdAt])
   @@index([staffId, createdAt])
 }

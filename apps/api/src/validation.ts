@@ -73,6 +73,39 @@ export const reorderChecklistSchema = z.object({
     (stepIds) => new Set(stepIds).size === stepIds.length,
     "Checklist steps must be unique.",
   ),
+  reason: z.string().trim().min(1).max(1000),
+});
+
+const checklistTaskDetailSchema = z.string().trim().max(500).nullable()
+  .transform((value) => value || null);
+const optionalChecklistTaskDetailSchema = z.string().trim().max(500).optional()
+  .transform((value) => value || null);
+
+export const checklistContentChangeSchema = z.object({
+  reason: z.string().trim().min(1).max(1000),
+  action: z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("UPDATE_TASK_DETAIL"),
+      taskId: z.string().min(1).max(128),
+      detailSnapshot: checklistTaskDetailSchema,
+    }),
+    z.object({
+      type: z.literal("CHANGE_STEP_DEPARTMENT"),
+      stepId: z.string().min(1).max(128),
+      departmentId: z.string().min(1).max(128),
+    }),
+    z.object({
+      type: z.literal("ADD_TASK"),
+      stepId: z.string().min(1).max(128),
+      targetKind: z.enum(["PANE", "UNIT"]),
+      targetId: z.string().min(1).max(128),
+      detailSnapshot: optionalChecklistTaskDetailSchema,
+    }),
+    z.object({
+      type: z.literal("REMOVE_TASK"),
+      taskId: z.string().min(1).max(128),
+    }),
+  ]),
 });
 
 export const scanIdentifierSchema = z.string().trim().min(1).max(120);
@@ -132,12 +165,17 @@ export const updateDepartmentSchema = z.object({
 
 export const updateProductionStepSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
+  paneHeatTreatment: z.enum(["TEMPERED", "HEAT_STRENGTHENED"]).nullable().optional(),
   defaultDepartmentId: z.string().min(1).optional(),
   delayTargetWorkdays: z.number().int().min(1).max(365).optional(),
-}).refine((value) => Object.keys(value).length > 0, "Provide a step name, department, or delay target.");
+}).refine(
+  (value) => Object.keys(value).length > 0,
+  "Provide a step name, heat-treatment type, department, or delay target.",
+);
 
 export const createProductionStepSchema = z.object({
   name: z.string().trim().min(1).max(120),
+  paneHeatTreatment: z.enum(["TEMPERED", "HEAT_STRENGTHENED"]).nullable().default(null),
   defaultDepartmentId: z.string().min(1),
   delayTargetWorkdays: z.number().int().min(1).max(365),
   afterStepId: z.string().min(1).nullable(),

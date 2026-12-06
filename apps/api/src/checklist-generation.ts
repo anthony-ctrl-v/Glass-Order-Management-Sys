@@ -4,6 +4,7 @@ type ChecklistStepType = {
   id: string;
   code: string;
   name: string;
+  paneHeatTreatment: "TEMPERED" | "HEAT_STRENGTHENED" | null;
   sortOrder: number;
   delayTargetWorkdays: number;
   defaultDepartment: { id: string; name: string };
@@ -78,10 +79,23 @@ type TaskTarget =
   | { physicalPaneId: string; physicalUnitId: null }
   | { physicalPaneId: null; physicalUnitId: string };
 
-function stepScope(step: ChecklistStepType, inheritedScope: "PANE" | "UNIT") {
+function stepScope(step: Pick<ChecklistStepType, "code">, inheritedScope: "PANE" | "UNIT") {
   if (step.code === "LAMINATION" || step.code === "INSULATION") return "UNIT";
   if (step.code.startsWith("CUSTOM_")) return inheritedScope;
   return "PANE";
+}
+
+export function getChecklistStepScopes(
+  steps: Array<Pick<ChecklistStepType, "id" | "code" | "sortOrder">>,
+) {
+  const scopes = new Map<string, "PANE" | "UNIT">();
+  let inheritedScope: "PANE" | "UNIT" = "PANE";
+  for (const step of [...steps].sort((left, right) => left.sortOrder - right.sortOrder)) {
+    const scope = stepScope(step, inheritedScope);
+    scopes.set(step.id, scope);
+    inheritedScope = scope;
+  }
+  return scopes;
 }
 
 function gapDetails(gaps: number[]) {
@@ -100,12 +114,17 @@ export function buildChecklistForOrder(
     throw new ConflictError('The required production step "CUTTING" is not configured.');
   }
   const itemById = new Map(orderItems.map((item) => [item.id, item]));
-  const scopeByStepId = new Map<string, "PANE" | "UNIT">();
-  let inheritedScope: "PANE" | "UNIT" = "PANE";
+  const scopeByStepId = getChecklistStepScopes(steps);
   for (const step of steps) {
-    const scope = stepScope(step, inheritedScope);
-    scopeByStepId.set(step.id, scope);
-    inheritedScope = scope;
+    if (
+      step.paneHeatTreatment
+      && (
+        scopeByStepId.get(step.id) !== "PANE"
+        || (step.code !== "HEAT_TREATMENT" && !step.code.startsWith("CUSTOM_"))
+      )
+    ) {
+      throw new ConflictError("Heat-treatment-specific settings require a pane-level Heat Treatment or custom step.");
+    }
   }
 
   const tasksByStepId = new Map<string, ProductionChecklistTaskSeed[]>();
@@ -131,6 +150,7 @@ export function buildChecklistForOrder(
     for (const step of steps) {
       if (scopeByStepId.get(step.id) !== "UNIT") continue;
       if (step.code.startsWith("CUSTOM_")) {
+        if (step.paneHeatTreatment) continue;
         addTask(step.code, { physicalPaneId: null, physicalUnitId: physicalUnit.id });
       } else if (step.code === "LAMINATION" && specification.interlayers.length > 0) {
         addTask(step.code, { physicalPaneId: null, physicalUnitId: physicalUnit.id }, gapDetails(
@@ -151,11 +171,20 @@ export function buildChecklistForOrder(
         if (scopeByStepId.get(step.id) !== "PANE") continue;
         const target = { physicalPaneId: physicalPane.id, physicalUnitId: null } as const;
         if (step.code.startsWith("CUSTOM_")) {
+          if (step.paneHeatTreatment && step.paneHeatTreatment !== pane.heatTreatment) continue;
           addTask(step.code, target);
         } else if (step.code === "CUTTING") {
           addTask(step.code, target);
         } else if (step.code === "HEAT_TREATMENT" && pane.heatTreatment !== "NONE") {
-          addTask(step.code, target, pane.heatTreatment.replaceAll("_", " ").toLowerCase());
+          const treatmentHasSpecificStep = steps.some(
+            ({ paneHeatTreatment }) => paneHeatTreatment === pane.heatTreatment,
+          );
+          if (
+            step.paneHeatTreatment === pane.heatTreatment
+            || (!step.paneHeatTreatment && !treatmentHasSpecificStep)
+          ) {
+            addTask(step.code, target, pane.heatTreatment.replaceAll("_", " ").toLowerCase());
+          }
         } else if (step.code === "DRILLING" && pane.hasHoles) {
           addTask(step.code, target);
         } else if (step.code === "SURFACE_TREATMENT") {

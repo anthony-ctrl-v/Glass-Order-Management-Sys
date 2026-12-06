@@ -6,6 +6,7 @@ import {
   changePasswordSchema,
   createDepartmentSchema,
   createProductionStepSchema,
+  checklistContentChangeSchema,
   productionScanSchema,
   reorderChecklistSchema,
   resetStaffPasswordSchema,
@@ -83,6 +84,40 @@ test("accepts valid order-item quantity and price updates", () => {
   assert.deepEqual(parsed, { quantity: 4, unitPrice: "24.99" });
 });
 
+test("validates audited checklist content changes and normalizes optional task details", () => {
+  assert.deepEqual(checklistContentChangeSchema.parse({
+    reason: "  Correct work description  ",
+    action: {
+      type: "UPDATE_TASK_DETAIL",
+      taskId: "task-1",
+      detailSnapshot: "  Polish exposed edge  ",
+    },
+  }), {
+    reason: "Correct work description",
+    action: {
+      type: "UPDATE_TASK_DETAIL",
+      taskId: "task-1",
+      detailSnapshot: "Polish exposed edge",
+    },
+  });
+  assert.equal(checklistContentChangeSchema.parse({
+    reason: "Add missing work",
+    action: { type: "ADD_TASK", stepId: "step-1", targetKind: "PANE", targetId: "pane-1" },
+  }).action.type, "ADD_TASK");
+  assert.equal(checklistContentChangeSchema.parse({
+    reason: "Remove duplicate",
+    action: { type: "REMOVE_TASK", taskId: "task-1" },
+  }).action.type, "REMOVE_TASK");
+  assert.equal(checklistContentChangeSchema.safeParse({
+    reason: " ",
+    action: { type: "REMOVE_TASK", taskId: "task-1" },
+  }).success, false);
+  assert.equal(checklistContentChangeSchema.safeParse({
+    reason: "Change department",
+    action: { type: "CHANGE_STEP_DEPARTMENT", stepId: "step-1", departmentId: "" },
+  }).success, false);
+});
+
 test("rejects invalid quantities and prices for order-item updates", () => {
   for (const input of [
     { quantity: 0, unitPrice: "24.99" },
@@ -153,11 +188,13 @@ test("validates department names and production step defaults", () => {
   assert.equal(updateProductionStepSchema.safeParse({ delayTargetWorkdays: 1 }).success, true);
   assert.deepEqual(createProductionStepSchema.parse({
     name: "  Inspection  ",
+    paneHeatTreatment: null,
     defaultDepartmentId: "dept-inspection",
     delayTargetWorkdays: 2,
     afterStepId: null,
   }), {
     name: "Inspection",
+    paneHeatTreatment: null,
     defaultDepartmentId: "dept-inspection",
     delayTargetWorkdays: 2,
     afterStepId: null,
@@ -168,6 +205,21 @@ test("validates department names and production step defaults", () => {
     delayTargetWorkdays: 2,
     afterStepId: "",
   }).success, false);
+  assert.equal(createProductionStepSchema.safeParse({
+    name: "Tempering",
+    paneHeatTreatment: "TEMPERED",
+    defaultDepartmentId: "dept-tempering",
+    delayTargetWorkdays: 2,
+    afterStepId: null,
+  }).success, true);
+  assert.equal(createProductionStepSchema.safeParse({
+    name: "Tempering",
+    paneHeatTreatment: "NONE",
+    defaultDepartmentId: "dept-tempering",
+    delayTargetWorkdays: 2,
+    afterStepId: null,
+  }).success, false);
+  assert.equal(updateProductionStepSchema.safeParse({ paneHeatTreatment: "HEAT_STRENGTHENED" }).success, true);
 
   for (const delayTargetWorkdays of [0, 1.5, 366]) {
     assert.equal(updateProductionStepSchema.safeParse({ delayTargetWorkdays }).success, false);
@@ -187,9 +239,10 @@ test("validates unique staff department assignments", () => {
 });
 
 test("requires a unique non-empty sequence when reordering checklist steps", () => {
-  assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1", "step-2"] }).success, true);
-  assert.equal(reorderChecklistSchema.safeParse({ stepIds: [] }).success, false);
-  assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1", "step-1"] }).success, false);
+  assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1", "step-2"], reason: "Schedule update" }).success, true);
+  assert.equal(reorderChecklistSchema.safeParse({ stepIds: [], reason: "Schedule update" }).success, false);
+  assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1", "step-1"], reason: "Schedule update" }).success, false);
+  assert.equal(reorderChecklistSchema.safeParse({ stepIds: ["step-1"], reason: " " }).success, false);
 });
 
 test("validates and trims production scan identifiers and actions", () => {

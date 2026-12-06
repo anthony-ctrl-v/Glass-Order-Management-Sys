@@ -1,5 +1,6 @@
 import type {
   Customer,
+  ChecklistContentAction,
   Department,
   GlassCatalogEntry,
   GlassUnit,
@@ -72,9 +73,20 @@ export const api = {
   deleteProductionDepartment: (id: string) =>
     request<{ ok: boolean }>(`/production-setup/departments/${id}`, { method: "DELETE" }),
   productionSteps: () => request<ProductionStepType[]>("/production-setup/steps"),
-  createProductionStep: (body: { name: string; defaultDepartmentId: string; delayTargetWorkdays: number; afterStepId: string | null }) =>
+  createProductionStep: (body: {
+    name: string;
+    paneHeatTreatment: ProductionStepType["paneHeatTreatment"];
+    defaultDepartmentId: string;
+    delayTargetWorkdays: number;
+    afterStepId: string | null;
+  }) =>
     request<ProductionStepType>("/production-setup/steps", { method: "POST", body: JSON.stringify(body) }),
-  updateProductionStep: (id: string, body: { name: string; defaultDepartmentId: string; delayTargetWorkdays: number }) =>
+  updateProductionStep: (id: string, body: {
+    name: string;
+    paneHeatTreatment: ProductionStepType["paneHeatTreatment"];
+    defaultDepartmentId: string;
+    delayTargetWorkdays: number;
+  }) =>
     request<ProductionStepType>(`/production-setup/steps/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   customers: () => request<Customer[]>("/customers"),
   createCustomer: (body: unknown) =>
@@ -84,8 +96,10 @@ export const api = {
   orders: () => request<Order[]>("/orders"),
   orderPhysicalTracking: (id: string) =>
     request<OrderPhysicalTracking>(`/orders/${id}/physical-tracking`),
-  reorderOrderChecklist: (id: string, stepIds: string[]) =>
-    request<{ ok: boolean }>(`/orders/${id}/checklist/order`, { method: "PUT", body: JSON.stringify({ stepIds }) }),
+  reorderOrderChecklist: (id: string, stepIds: string[], reason: string) =>
+    request<{ ok: boolean }>(`/orders/${id}/checklist/order`, { method: "PUT", body: JSON.stringify({ stepIds, reason }) }),
+  recordChecklistContentChange: (id: string, body: { reason: string; action: ChecklistContentAction }) =>
+    request<{ ok: boolean; changeId: string }>(`/orders/${id}/checklist-changes`, { method: "POST", body: JSON.stringify(body) }),
   lookupProductionScan: (identifier: string) =>
     request<ProductionScanLookup>(`/production-scans/lookup?identifier=${encodeURIComponent(identifier)}`),
   recordProductionScan: (body: { identifier: string; taskId: string; action: ProductionScanAction }) =>

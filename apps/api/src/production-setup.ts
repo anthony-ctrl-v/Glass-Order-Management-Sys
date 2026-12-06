@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { requireRoles } from "./auth.js";
+import { getChecklistStepScopes } from "./checklist-generation.js";
 import { prisma } from "./db.js";
 import { ConflictError, NotFoundError } from "./errors.js";
 import {
@@ -13,6 +14,21 @@ import {
 export const productionSetupRouter = Router();
 
 productionSetupRouter.use(requireRoles("ADMINISTRATOR", "SUPERVISOR"));
+
+async function ensurePaneHeatTreatmentIsAvailable(
+  paneHeatTreatment: "TEMPERED" | "HEAT_STRENGTHENED" | null | undefined,
+  exceptStepId?: string,
+) {
+  if (!paneHeatTreatment) return;
+  const existing = await prisma.productionStepType.findUnique({
+    where: { paneHeatTreatment },
+    select: { id: true },
+  });
+  if (existing && existing.id !== exceptStepId) {
+    const treatmentLabel = paneHeatTreatment === "TEMPERED" ? "tempered" : "heat-strengthened";
+    throw new ConflictError(`A production step already applies to ${treatmentLabel} panes.`);
+  }
+}
 
 productionSetupRouter.get("/departments", async (_request, response, next) => {
   try {
@@ -87,8 +103,18 @@ productionSetupRouter.post("/steps", async (request, response, next) => {
     const input = createProductionStepSchema.parse(request.body);
     const department = await prisma.department.findUnique({ where: { id: input.defaultDepartmentId } });
     if (!department) throw new NotFoundError("Default department not found.");
+    await ensurePaneHeatTreatmentIsAvailable(input.paneHeatTreatment);
 
     const step = await prisma.$transaction(async (transaction) => {
+      const configuredSteps = await transaction.productionStepType.findMany({
+        select: { id: true, code: true, sortOrder: true },
+      });
+      const scopeByStepId = getChecklistStepScopes(configuredSteps);
+      const insertionScope = input.afterStepId ? scopeByStepId.get(input.afterStepId) : "PANE";
+      if (input.paneHeatTreatment && insertionScope !== "PANE") {
+        throw new ConflictError("Heat-treatment-specific steps must be inserted before unit assembly.");
+      }
+
       let sortOrder = 1;
       if (input.afterStepId) {
         const afterStep = await transaction.productionStepType.findUnique({
@@ -107,6 +133,7 @@ productionSetupRouter.post("/steps", async (request, response, next) => {
         data: {
           code: `CUSTOM_${randomUUID().replaceAll("-", "").toUpperCase()}`,
           name: input.name,
+          paneHeatTreatment: input.paneHeatTreatment,
           defaultDepartmentId: input.defaultDepartmentId,
           delayTargetWorkdays: input.delayTargetWorkdays,
           sortOrder,
@@ -126,6 +153,19 @@ productionSetupRouter.patch("/steps/:id", async (request, response, next) => {
     const input = updateProductionStepSchema.parse(request.body);
     const existing = await prisma.productionStepType.findUnique({ where: { id: request.params.id } });
     if (!existing) throw new NotFoundError("Production step not found.");
+    await ensurePaneHeatTreatmentIsAvailable(input.paneHeatTreatment, existing.id);
+    if (input.paneHeatTreatment) {
+      if (existing.code !== "HEAT_TREATMENT" && !existing.code.startsWith("CUSTOM_")) {
+        throw new ConflictError("Only Heat Treatment or custom production steps can be treatment-specific.");
+      }
+      const configuredSteps = await prisma.productionStepType.findMany({
+        select: { id: true, code: true, sortOrder: true },
+      });
+      const scopeByStepId = getChecklistStepScopes(configuredSteps);
+      if (scopeByStepId.get(existing.id) !== "PANE") {
+        throw new ConflictError("Heat-treatment-specific steps must apply to panes.");
+      }
+    }
 
     if (input.defaultDepartmentId) {
       const department = await prisma.department.findUnique({ where: { id: input.defaultDepartmentId } });
